@@ -123,6 +123,57 @@ struct DocumentWindowPresentationTests {
         #expect(presenter.requests == [false])
     }
 
+    @Test("Ein noch nicht sichtbares neues Fenster wird begrenzt oft erneut gesucht")
+    @MainActor
+    func delayedWindowIsRetriedABoundedNumberOfTimes() {
+        let presenter = RecordingWindowPresenter(hasWindow: false)
+        var scheduled: [@MainActor () -> Void] = []
+        let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { scheduled.append($0) })
+        let store = PDFDocumentStore()
+
+        #expect(!delegate.openExternalDocumentURLs([PDFTestFixture.searchableThreePages.url]))
+        delegate.register(documentStore: store)
+
+        // The window shows up only on the third attempt.
+        var attempts = 0
+        presenter.onPresent = {
+            attempts += 1
+            presenter.hasWindow = attempts >= 3
+        }
+        while !scheduled.isEmpty {
+            scheduled.removeFirst()()
+        }
+        #expect(presenter.requests == [false, false, false])
+
+        // A window that never appears stops the retries.
+        presenter.requests = []
+        presenter.onPresent = nil
+        presenter.hasWindow = false
+        #expect(delegate.openExternalDocumentURLs([PDFTestFixture.outlinedFourPages.url]))
+        delegate.register(documentStore: store)
+        var rounds = 0
+        while !scheduled.isEmpty && rounds < 100 {
+            scheduled.removeFirst()()
+            rounds += 1
+        }
+        #expect(rounds == 10)
+        #expect(presenter.requests == [true] + Array(repeating: false, count: 10))
+    }
+
+    @Test("Ein fehlgeschlagenes Öffnen hinterlässt keine spätere Fensteranzeige")
+    @MainActor
+    func failedOpenLeavesNoPendingPresentation() {
+        let presenter = RecordingWindowPresenter(hasWindow: false)
+        var scheduled: [@MainActor () -> Void] = []
+        let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { scheduled.append($0) })
+        let store = PDFDocumentStore()
+        delegate.register(documentStore: store)
+
+        #expect(!delegate.openExternalDocumentURLs([PDFTestFixture.invalidDocument.url]))
+        delegate.register(documentStore: store)
+        #expect(scheduled.isEmpty)
+    }
+
     @Test("Ungültige Dateien holen kein Fenster nach vorne")
     @MainActor
     func nonPDFOpenDoesNotPresentWindow() throws {

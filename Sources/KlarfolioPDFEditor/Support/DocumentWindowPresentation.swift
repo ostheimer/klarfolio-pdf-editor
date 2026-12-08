@@ -60,6 +60,7 @@ final class AppKitDocumentWindowPresenter: DocumentWindowPresenting {
     static let mainWindowIdentifierPrefix = "main"
 
     private let openMainWindow: () -> Void
+    private var deminiaturizeObserver: NSObjectProtocol?
 
     init(openMainWindow: @escaping () -> Void) {
         self.openMainWindow = openMainWindow
@@ -67,6 +68,11 @@ final class AppKitDocumentWindowPresenter: DocumentWindowPresenting {
 
     @discardableResult
     func presentDocumentWindow(openingNewWindowIfNeeded: Bool) -> Bool {
+        // Hidden apps (Cmd-H) report their windows as invisible; unhide first
+        // so the existing window is found instead of opening a second one.
+        if NSApp.isHidden {
+            NSApp.unhide(nil)
+        }
         let window = mainDocumentWindow()
         let state = window.map {
             DocumentWindowState(
@@ -107,14 +113,20 @@ final class AppKitDocumentWindowPresenter: DocumentWindowPresenting {
             if !window.isZoomed { window.zoom(nil) }
             return
         }
-        var observer: NSObjectProtocol?
-        observer = NotificationCenter.default.addObserver(
+        // Only one pending zoom at a time; a newer open replaces it.
+        if let deminiaturizeObserver {
+            NotificationCenter.default.removeObserver(deminiaturizeObserver)
+        }
+        deminiaturizeObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didDeminiaturizeNotification,
             object: window,
             queue: .main
-        ) { [weak window] _ in
-            if let observer { NotificationCenter.default.removeObserver(observer) }
+        ) { [weak self, weak window] _ in
             MainActor.assumeIsolated {
+                if let observer = self?.deminiaturizeObserver {
+                    NotificationCenter.default.removeObserver(observer)
+                    self?.deminiaturizeObserver = nil
+                }
                 guard let window, !window.isZoomed,
                       !window.styleMask.contains(.fullScreen) else { return }
                 window.zoom(nil)

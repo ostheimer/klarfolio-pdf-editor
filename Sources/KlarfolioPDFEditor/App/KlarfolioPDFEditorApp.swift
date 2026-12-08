@@ -48,7 +48,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mostRecentExternalOpen: (url: URL, completedAt: Date)?
     private let duplicateExternalOpenInterval: TimeInterval = 0.5
     private var windowPresenter: DocumentWindowPresenting?
-    private var presentsWindowAfterRegistration = false
+    /// Set while a newly requested window still has to be presented; it
+    /// expires so an unrelated later window is never raised unexpectedly.
+    private var windowPresentationRequestedAt: Date?
+    private let windowPresentationRequestLifetime: TimeInterval = 5
+    private let windowPresentationAttempts = 10
     private var mainWindowOpener: (() -> Void)?
     private let schedulePresentation: (@escaping @MainActor () -> Void) -> Void
 
@@ -56,14 +60,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// delegate through the Objective-C runtime.
     override convenience init() {
         self.init(windowPresenter: nil)
+        windowPresenter = AppKitDocumentWindowPresenter { [weak self] in
+            self?.mainWindowOpener?()
+        }
     }
 
-    /// `windowPresenter` stays `nil` in tests unless one is injected; the app
-    /// installs the AppKit presenter in `applicationDidFinishLaunching`.
+    /// Tests inject a presenter or none; the app uses the AppKit presenter.
     init(
         windowPresenter: DocumentWindowPresenting?,
         schedulePresentation: @escaping (@escaping @MainActor () -> Void) -> Void = { work in
-            DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
+            // About half a second in total across all attempts.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                MainActor.assumeIsolated { work() }
+            }
         }
     ) {
         self.windowPresenter = windowPresenter
@@ -76,13 +85,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if let pendingOpenURL {
             self.pendingOpenURL = nil
-            presentsWindowAfterRegistration = false
+            windowPresentationRequestedAt = nil
             if openExternalDocumentURLs([pendingOpenURL], presentingWindow: false) {
                 presentWindowWhenItExists()
             }
-        } else if presentsWindowAfterRegistration {
-            presentsWindowAfterRegistration = false
-            presentWindowWhenItExists()
+        } else if let requestedAt = windowPresentationRequestedAt {
+            windowPresentationRequestedAt = nil
+            if Date().timeIntervalSince(requestedAt) < windowPresentationRequestLifetime {
+                presentWindowWhenItExists()
+            }
         }
     }
 
@@ -90,25 +101,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainWindowOpener = openMainWindow
     }
 
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        // Finder delivers the PDF before `applicationDidFinishLaunching`.
-        if windowPresenter == nil {
-            windowPresenter = AppKitDocumentWindowPresenter { [weak self] in
-                self?.mainWindowOpener?()
-            }
-        }
-    }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
     }
 
-    /// A window that just appeared is not yet ordered on screen; present it on
-    /// the next run loop turn and never request a second window from here.
-    private func presentWindowWhenItExists() {
+    /// A window that just appeared may not be on screen yet; present it on a
+    /// later run loop turn, retry a bounded number of times, and never request
+    /// a second window from here.
+    private func presentWindowWhenItExists(attempt: Int = 1) {
         schedulePresentation { [weak self] in
-            self?.windowPresenter?.presentDocumentWindow(openingNewWindowIfNeeded: false)
+            guard let self, let windowPresenter = self.windowPresenter else { return }
+            if !windowPresenter.presentDocumentWindow(openingNewWindowIfNeeded: false),
+               attempt < self.windowPresentationAttempts {
+                self.presentWindowWhenItExists(attempt: attempt + 1)
+            }
         }
     }
 
@@ -186,13 +193,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // from inside `presentDocumentWindow`, so mark the pending
         // presentation first and clear it when the window already existed.
         if presentingWindow, let windowPresenter {
-            presentsWindowAfterRegistration = true
+            windowPresentationRequestedAt = Date()
             if windowPresenter.presentDocumentWindow(openingNewWindowIfNeeded: true) {
-                presentsWindowAfterRegistration = false
+                windowPresentationRequestedAt = nil
             }
         }
 
-        return documentStore.loadDocument(from: url)
+        let didLoad = documentStore.loadDocument(from: url)
+        if !didLoad {
+            windowPresentationRequestedAt = nil
+        }
+        return didLoad
     }
 }
 
