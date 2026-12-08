@@ -17,10 +17,16 @@ struct KlarfolioPDFEditorApp: App {
                 .onAppear {
                     appDelegate.register(documentStore: store)
                 }
+                .modifier(MainWindowOpenerRegistration { openMainWindow in
+                    appDelegate.registerMainWindowOpener(openMainWindow)
+                })
                 .onOpenURL { url in
                     appDelegate.openExternalDocumentURLs([url])
                 }
         }
+        // PDFs from Finder go through the app delegate into the one shared
+        // store; SwiftUI must not stack an extra window for each open event.
+        .handlesExternalEvents(matching: [])
         .commands {
             KlarfolioPDFEditorCommands(store: store)
         }
@@ -29,6 +35,7 @@ struct KlarfolioPDFEditorApp: App {
             PrivacyNoticeView()
         }
         .windowResizability(.contentSize)
+        .handlesExternalEvents(matching: [])
     }
 }
 
@@ -40,19 +47,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activelyOpeningURL: URL?
     private var mostRecentExternalOpen: (url: URL, completedAt: Date)?
     private let duplicateExternalOpenInterval: TimeInterval = 0.5
+    private var windowPresenter: DocumentWindowPresenting?
+    private var presentsWindowAfterRegistration = false
+    private var mainWindowOpener: (() -> Void)?
+    private let schedulePresentation: (@escaping @MainActor () -> Void) -> Void
+
+    /// Used by `@NSApplicationDelegateAdaptor`, which instantiates the
+    /// delegate through the Objective-C runtime.
+    override convenience init() {
+        self.init(windowPresenter: nil)
+    }
+
+    /// `windowPresenter` stays `nil` in tests unless one is injected; the app
+    /// installs the AppKit presenter in `applicationDidFinishLaunching`.
+    init(
+        windowPresenter: DocumentWindowPresenting?,
+        schedulePresentation: @escaping (@escaping @MainActor () -> Void) -> Void = { work in
+            DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
+        }
+    ) {
+        self.windowPresenter = windowPresenter
+        self.schedulePresentation = schedulePresentation
+        super.init()
+    }
 
     func register(documentStore: PDFDocumentStore) {
         self.documentStore = documentStore
 
         if let pendingOpenURL {
             self.pendingOpenURL = nil
-            openExternalDocumentURLs([pendingOpenURL])
+            presentsWindowAfterRegistration = false
+            if openExternalDocumentURLs([pendingOpenURL], presentingWindow: false) {
+                presentWindowWhenItExists()
+            }
+        } else if presentsWindowAfterRegistration {
+            presentsWindowAfterRegistration = false
+            presentWindowWhenItExists()
+        }
+    }
+
+    func registerMainWindowOpener(_ openMainWindow: @escaping () -> Void) {
+        mainWindowOpener = openMainWindow
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Finder delivers the PDF before `applicationDidFinishLaunching`.
+        if windowPresenter == nil {
+            windowPresenter = AppKitDocumentWindowPresenter { [weak self] in
+                self?.mainWindowOpener?()
+            }
         }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
+    }
+
+    /// A window that just appeared is not yet ordered on screen; present it on
+    /// the next run loop turn and never request a second window from here.
+    private func presentWindowWhenItExists() {
+        schedulePresentation { [weak self] in
+            self?.windowPresenter?.presentDocumentWindow(openingNewWindowIfNeeded: false)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -88,6 +145,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @discardableResult
     func openExternalDocumentURLs(_ urls: [URL]) -> Bool {
+        openExternalDocumentURLs(urls, presentingWindow: true)
+    }
+
+    @discardableResult
+    private func openExternalDocumentURLs(_ urls: [URL], presentingWindow: Bool) -> Bool {
         guard let url = urls.first(where: {
             $0.isFileURL && $0.pathExtension.lowercased() == "pdf"
         }) else {
@@ -116,6 +178,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defer {
             activelyOpeningURL = nil
             mostRecentExternalOpen = (normalizedURL, Date())
+        }
+
+        // Present before loading, so a question about unsaved changes or a
+        // password prompt appears in front of the user instead of behind.
+        // SwiftUI may create the new window synchronously and call `register`
+        // from inside `presentDocumentWindow`, so mark the pending
+        // presentation first and clear it when the window already existed.
+        if presentingWindow, let windowPresenter {
+            presentsWindowAfterRegistration = true
+            if windowPresenter.presentDocumentWindow(openingNewWindowIfNeeded: true) {
+                presentsWindowAfterRegistration = false
+            }
         }
 
         return documentStore.loadDocument(from: url)
