@@ -39,6 +39,7 @@ Bei jedem Start und nach jedem erfolgreichen Öffnen einer vorhandenen PDF ist d
 
 - `Öffnen` lädt eine vorhandene PDF-Datei und zeigt sie zunächst im Lesemodus.
 - Das Öffnen über den Finder oder `Öffnen mit` zeigt die ausgewählte PDF ebenfalls zuerst im Lesemodus.
+- Dabei kommt das Klarfolio-Fenster groß in den Vordergrund, auch wenn die App im Hintergrund lief oder das Fenster minimiert oder geschlossen war.
 - Eine einzelne PDF kann in beiden Modi direkt aus dem Finder auf die Dokumentansicht gezogen werden; nach erfolgreichem Öffnen erscheint auch sie im Lesemodus.
 - `Neues PDF` erstellt bewusst ein leeres Dokument mit einer Standardseite und darf direkt die Bearbeitungsoberfläche öffnen.
 - `Speichern` schreibt Änderungen in die aktuelle Datei.
