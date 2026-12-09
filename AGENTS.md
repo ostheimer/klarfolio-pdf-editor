@@ -5,6 +5,12 @@ Lesen und Bearbeiten von PDFs, ohne Server und ohne Konto. Bundle-ID `at.ostheim
 statische Produktwebsite in `website/` und ein Platzhalter für eine spätere Windows-App in `Windows/` (noch
 kein Code). Eine öffentliche Veröffentlichung ist laut README derzeit nicht vorgesehen.
 
+## Programm für dieses Projekt
+
+Dieses Projekt läuft in **Claude Code**: PM und alle Arbeits-Chats sitzen dort. Aus Codex wird an diesem
+Projekt nicht gearbeitet. Überschneidungen mit anderen Projekten werden über ein GitHub-Issue abgestimmt.
+(Entscheidung des Inhabers, 09.12.2026)
+
 ## Aufbau
 
 - `Sources/KlarfolioPDFEditor/` App-Code (`App`, `Models`, `Stores`, `Support`, `Views`), `Tests/` Swift-Testing,
