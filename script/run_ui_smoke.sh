@@ -122,9 +122,47 @@ func childElements(_ element: AXUIElement, attribute name: String = kAXChildrenA
     return values.map { unsafeDowncast($0 as AnyObject, to: AXUIElement.self) }
 }
 
+// macOS 26 shows a toolbar popover whose accessibility parent is its toolbar
+// button, but that button does not list it as a child (nor is it in
+// kAXWindows), so a top-down walk never reaches it. Find such popovers by
+// hit-testing the app's smaller on-screen windows and walking up to AXPopover.
+// The hit test is scoped to the app, so other apps' windows cannot interfere.
+func popovers(of applicationElement: AXUIElement, processIdentifier: pid_t) -> [AXUIElement] {
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    var found: [AXUIElement] = []
+
+    for window in windows where (window[kCGWindowOwnerPID as String] as? pid_t) == processIdentifier {
+        guard let boundsDictionary = window[kCGWindowBounds as String] as? NSDictionary,
+              let bounds = CGRect(dictionaryRepresentation: boundsDictionary) else {
+            continue
+        }
+
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(
+            applicationElement, Float(bounds.midX), Float(bounds.midY), &hit
+        ) == .success else {
+            continue
+        }
+
+        for _ in 0..<16 {
+            guard let current = hit else { break }
+            if attribute(current, kAXRoleAttribute) as? String == "AXPopover" {
+                if !found.contains(where: { CFEqual($0, current) }) {
+                    found.append(current)
+                }
+                break
+            }
+            hit = attribute(current, kAXParentAttribute).map { unsafeDowncast($0, to: AXUIElement.self) }
+        }
+    }
+
+    return found
+}
+
 func snapshot(for application: NSRunningApplication) -> [AXUIElement] {
     let applicationElement = AXUIElementCreateApplication(application.processIdentifier)
     var queue = childElements(applicationElement, attribute: kAXWindowsAttribute)
+    queue.append(contentsOf: popovers(of: applicationElement, processIdentifier: application.processIdentifier))
     var result: [AXUIElement] = []
     var currentIndex = 0
 

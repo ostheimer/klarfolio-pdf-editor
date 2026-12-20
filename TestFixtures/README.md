@@ -34,6 +34,17 @@ Die ursprünglichen sechs PDFs sind bewusst kleine, unkomprimierte und vollstän
 | `fixture-invalid.pdf` | Bewusst ungültiger Text mit PDF-Dateiendung. | Ablehnung beschädigter beziehungsweise falsch bezeichneter Dateien ohne Dokumentverlust. |
 | `fixture-crop-4-pages.pdf` | Vier synthetische Seiten mit MediaBox `[-40 75 360 675]` (400 × 600 pt), Drehungen 0/90/180/270, roten/blauen Eckmarken und drei Textzeilen. Helvetica ist als PDF-Basisschrift referenziert, nicht eingebettet. | Echte versetzte Ursprünge, gedrehte Vorschau, aktuelle Seite, wiederholter Zuschnitt, Mindestgröße, Save/Reopen, Rücksetzen und Wiederherstellung aller Textzeilen. |
 
+## Fixtures für Größe und Formulare (#30)
+
+`python3 script/generate_performance_fixtures.py` erzeugt beide Dateien bytegenau neu, ohne Abhängigkeiten.
+
+| Datei | Erwarteter Inhalt | Abgedeckte Fälle |
+| --- | --- | --- |
+| `fixture-large-600-pages.pdf` | 600 A4-Seiten mit je 45 Textzeilen (rund 2 MB); `Klarfolio-Nadel` genau auf jeder 100. Seite. | Öffnen, Volltextsuche, Anmerkung und Speichern bei großem Umfang. |
+| `fixture-form-600-fields.pdf` | 20 A4-Seiten mit 300 leeren Textfeldern und 300 nicht aktivierten Checkboxen. | Formularerkennung, Ausfüllen aller Felder, Speichern und Wiederöffnen. |
+
+`PDFPerformanceTests` gibt die gemessenen Zeiten als Zeilen mit `MESSUNG` aus (`swift test --filter PDFPerformanceTests`). Die Obergrenzen sind weit gewählt und fangen nur grobe Rückschritte.
+
 Swift Package Manager kopiert die Dateien in ein separates Testressourcen-Bundle. Die Regressionstests laden sie über `PDFTestFixture`; die Originaldateien können zusätzlich direkt für den manuellen QA-Katalog verwendet werden.
 
-Die Oberflächenprüfung lässt sich gegen ein gebautes App-Bundle mit `./script/run_ui_smoke.sh --app "/Pfad/Klarfolio PDF Editor.app" --require-ui` ausführen. Veränderte Formularwerte werden ausschließlich an einer temporären Kopie von `fixture-form.pdf` geprüft; das versionierte Original bleibt unverändert. Eine grafische Sitzung und erteilter macOS-Bedienungshilfen-Zugriff werden vorausgesetzt; `--allow-headless` kennzeichnet fehlende Voraussetzungen ausdrücklich als übersprungen.
+Die Oberflächenprüfung lässt sich gegen ein gebautes App-Bundle mit `./script/run_ui_smoke.sh --app "/Pfad/Klarfolio PDF Editor.app" --require-ui` ausführen. Veränderte Formularwerte werden ausschließlich an einer temporären Kopie von `fixture-form.pdf` geprüft; das versionierte Original bleibt unverändert. Eine grafische Sitzung und erteilter macOS-Bedienungshilfen-Zugriff werden vorausgesetzt; `--allow-headless` kennzeichnet fehlende Voraussetzungen ausdrücklich als übersprungen. Damit die Prüfung weder Lesezeichen noch Lesepositionen der täglich genutzten App anfasst, das Bundle mit eigener Kennung bauen: `BUNDLE_ID=at.ostheimer.klarfoliopdf.uismoke ./script/build_app_bundle.sh --no-sign --output /tmp/Klarfolio-Smoke.app`. Während des Laufs den Mac nicht bedienen und keine zweite Instanz dieses Bundles starten.
