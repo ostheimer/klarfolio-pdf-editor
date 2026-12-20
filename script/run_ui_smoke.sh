@@ -125,7 +125,7 @@ func childElements(_ element: AXUIElement, attribute name: String = kAXChildrenA
 // macOS 26 shows a toolbar popover whose accessibility parent is its toolbar
 // button, but that button does not list it as a child (nor is it in
 // kAXWindows), so a top-down walk never reaches it. Find such popovers by
-// hit-testing the app's smaller on-screen windows and walking up to AXPopover.
+// hit-testing each of the app's on-screen windows and walking up to AXPopover.
 // The hit test is scoped to the app, so other apps' windows cannot interfere.
 func popovers(of applicationElement: AXUIElement, processIdentifier: pid_t) -> [AXUIElement] {
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []

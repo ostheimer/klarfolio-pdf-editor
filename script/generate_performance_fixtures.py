@@ -36,6 +36,14 @@ def stream(lines):
     return f"<< /Length {len(content)} >>\nstream\n{content}\nendstream"
 
 
+def appearance(lines):
+    content = "\n".join(lines)
+    return (
+        f"<< /Type /XObject /Subtype /Form /BBox [0 0 16 16] /Length {len(content)} >>\n"
+        f"stream\n{content}\nendstream"
+    )
+
+
 def large_document():
     # 1 catalog, 2 page tree, 3 font, then (page, content) pairs.
     kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(LARGE_PAGES))
@@ -60,9 +68,10 @@ def large_document():
 
 
 def form_document():
-    # 1 catalog, 2 page tree, 3 font, 4 AcroForm, then per page: page, content, widgets.
+    # 1 catalog, 2 page tree, 3 font, 4 AcroForm, 5/6 checkbox appearances (on/off),
+    # then per page: page, content, widgets.
     per_page = 2 + 2 * FORM_ROWS
-    page_numbers = [5 + per_page * i for i in range(FORM_PAGES)]
+    page_numbers = [7 + per_page * i for i in range(FORM_PAGES)]
     fields = [f"{p + 2 + n} 0 R" for p in page_numbers for n in range(2 * FORM_ROWS)]
     kids = " ".join(f"{p} 0 R" for p in page_numbers)
     objects = [
@@ -71,6 +80,8 @@ def form_document():
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         f"<< /Fields [{' '.join(fields)}] /NeedAppearances true "
         "/DR << /Font << /Helv 3 0 R >> >> /DA (/Helv 11 Tf 0 g) >>",
+        appearance(["0.5 0.5 15 15 re S", "3 8 m 7 4 l 13 12 l S"]),
+        appearance(["0.5 0.5 15 15 re S"]),
     ]
     for index, page_number in enumerate(page_numbers):
         page = index + 1
@@ -91,6 +102,7 @@ def form_document():
             )
             objects.append(
                 f"<< /Type /Annot /Subtype /Widget /FT /Btn /T (Box_{page}_{row}) /V /Off /AS /Off "
+                f"/AP << /N << /Yes 5 0 R /Off 6 0 R >> >> "
                 f"/Rect [450 {y + 3} 466 {y + 19}] /P {page_number} 0 R /F 4 >>"
             )
     write_pdf(FIXTURES / "fixture-form-600-fields.pdf", objects)

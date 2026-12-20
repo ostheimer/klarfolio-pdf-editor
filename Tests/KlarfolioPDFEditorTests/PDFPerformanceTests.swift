@@ -32,7 +32,8 @@ struct PDFPerformanceTests {
             }
             let saved = try #require(PDFDocument(url: copy))
             #expect(saved.pageCount == 600)
-            #expect(saved.page(at: 0)?.annotations.isEmpty == false)
+            // Die Suche springt zum ersten Treffer; dort landet die Notiz.
+            #expect(saved.page(at: 99)?.annotations.isEmpty == false)
         }
     }
 
@@ -45,7 +46,7 @@ struct PDFPerformanceTests {
             #expect(store.formFields.count == 600)
 
             store.searchText = "Formularseite"
-            try measure("600 Felder durchsuchen", limit: .seconds(30)) {
+            try measure("20 Formularseiten nach Überschrift durchsuchen", limit: .seconds(30)) {
                 store.runSearch()
             }
             #expect(store.searchResultCount == 20)
@@ -90,7 +91,12 @@ struct PDFPerformanceTests {
         let preferences = try #require(UserDefaults(suiteName: suiteName))
         defer { preferences.removePersistentDomain(forName: suiteName) }
 
-        try body(PDFDocumentStore(preferences: preferences), copy)
+        let store = PDFDocumentStore(preferences: preferences)
+        // Mit angeschlossener Ansicht zählen auch Trefferhervorhebung und
+        // Neuzeichnen mit; die übrige Oberfläche misst dieser Test nicht.
+        let view = PDFView(frame: NSRect(x: 0, y: 0, width: 800, height: 900))
+        store.attach(pdfView: view)
+        try withExtendedLifetime(view) { try body(store, copy) }
     }
 
     private func measure(_ label: String, limit: Duration, _ work: () throws -> Void) rethrows {
