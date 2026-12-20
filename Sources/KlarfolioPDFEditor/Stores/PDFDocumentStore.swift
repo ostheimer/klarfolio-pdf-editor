@@ -1528,7 +1528,7 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     var redoName: String? {
-        history.redoStack.last.flatMap { canPerform($0.edit.operation) ? $0.name : nil }
+        history.nextRedo.flatMap { canPerform($0.edit.operation) ? $0.name : nil }
     }
 
     @discardableResult
@@ -1546,6 +1546,7 @@ final class PDFDocumentStore: ObservableObject {
 
     @discardableResult
     func redoLastChange() -> Bool {
+        history.separateUndoneTyping()
         guard let change = history.redoStack.last, requirePermission(change.edit.operation),
               checkStillFits(change.edit, undoing: false) else { return false }
         UndoMenuModel.forgetTyping()

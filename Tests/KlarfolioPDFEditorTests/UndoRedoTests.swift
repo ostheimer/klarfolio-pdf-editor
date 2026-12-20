@@ -279,7 +279,6 @@ struct UndoRedoTests {
         type("Eins zwei")
         replay(start)
         replay("Eins")
-        #expect(store.redoName == nil)
         #expect(store.undoLastChange())
         #expect(value() == start)
         #expect(store.redoLastChange())
@@ -316,6 +315,34 @@ struct UndoRedoTests {
         type("Eins")
         #expect(store.redoName == nil)
         #expect(!store.isDirty)
+
+        // Im Feld zurück und wieder vor: Das Gelöschte kommt nicht von selbst wieder.
+        replay("Einsa")
+        replay("Eins")
+        #expect(store.redoName == nil)
+        #expect(!store.isDirty)
+        replay("Einsa")
+        #expect(store.undoLastChange())
+        #expect(value() == "Eins")
+        #expect(store.redoName == nil)
+        #expect(!store.isDirty)
+
+        // Teilweise zurückgenommen, dann das Feld verlassen.
+        type("Eins a")
+        type("Eins a b")
+        replay("Eins a")
+        #expect(store.redoName == "Formularfeld ausfüllen")
+        #expect(store.redoLastChange())
+        #expect(value() == "Eins a b")
+        #expect(store.redoName == nil)
+        #expect(store.undoLastChange())
+        #expect(value() == "Eins a")
+        #expect(store.undoLastChange())
+        #expect(value() == "Eins")
+        #expect(!store.isDirty)
+        #expect(store.redoLastChange())
+        #expect(store.redoLastChange())
+        #expect(value() == "Eins a b")
     }
 
     @Test("Ein Ziehvorgang ist ein Schritt, zwei Ziehvorgänge sind zwei")
