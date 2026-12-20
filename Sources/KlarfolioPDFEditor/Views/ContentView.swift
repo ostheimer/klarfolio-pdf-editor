@@ -420,7 +420,7 @@ struct DocumentWindowObserver: NSViewRepresentable {
 
             // Ask the store directly: under `@NSApplicationDelegateAdaptor`,
             // `NSApp.delegate` is SwiftUI's own delegate, not `AppDelegate`.
-            return store?.confirmDiscardingUnsavedChanges() ?? true
+            return store?.confirmClosingDocumentWindow() ?? true
         }
 
         override func responds(to selector: Selector!) -> Bool {

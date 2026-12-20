@@ -52,7 +52,7 @@ Ungespeicherte Änderungen werden im Bearbeitungsmodus unten in der Statusleiste
 Wenn das aktuelle Dokument noch nicht gesicherte Änderungen enthält, fragt Klarfolio vor einem neuen Dokument, dem Öffnen einer anderen PDF, dem Öffnen über den Finder, dem Schließen des Fensters oder dem Beenden der App nach. Das gilt ausdrücklich auch für ausgefüllte Textfelder und geänderte Checkboxen:
 
 - `Speichern` sichert das aktuelle Dokument und führt die gewünschte Aktion erst nach erfolgreichem Schreiben aus.
-- `Verwerfen` verwirft die offenen Änderungen und führt die gewünschte Aktion aus.
+- `Verwerfen` verwirft die offenen Änderungen und führt die gewünschte Aktion aus. Nach dem Schließen des Fensters gilt wieder der zuletzt gespeicherte Stand.
 - `Abbrechen` erhält das aktuelle Dokument einschließlich Arbeitsmodus unverändert und bricht die gewünschte Aktion ab.
 
 Bei einem neuen Dokument ohne Dateinamen öffnet `Speichern` zunächst `Sichern unter`. Wird dieser Dialog abgebrochen oder schlägt das Schreiben fehl, bleiben Dokument und Fenster geöffnet.

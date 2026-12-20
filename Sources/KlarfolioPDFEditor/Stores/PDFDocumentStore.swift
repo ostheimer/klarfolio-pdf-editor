@@ -374,6 +374,36 @@ final class PDFDocumentStore: ObservableObject {
         }
     }
 
+    /// Closing a window leaves the app and this shared store running, so a
+    /// chosen „Verwerfen“ must really drop the changes here: otherwise the
+    /// next window shows them again and Save would still write them.
+    func confirmClosingDocumentWindow() -> Bool {
+        guard confirmDiscardingUnsavedChanges() else {
+            return false
+        }
+
+        // Still dirty after approval means the user chose to discard.
+        if document != nil, isDirty {
+            revertToSavedState()
+        }
+        return true
+    }
+
+    private func revertToSavedState() {
+        // Only unprotected PDFs can be edited, so a file that now needs a
+        // password or cannot be read has no saved state to return to.
+        if let fileURL,
+           let savedDocument = PDFDocument(url: fileURL),
+           !savedDocument.isLocked,
+           savedDocument.pageCount > 0 {
+            setDocument(savedDocument, url: fileURL, dirty: false)
+        } else {
+            setDocument(nil, url: nil, dirty: false)
+        }
+        setWorkspaceMode(.reading)
+        statusMessage = "Änderungen verworfen"
+    }
+
     private func presentUnsavedChangesAlert() -> UnsavedChangesDecision {
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -1287,7 +1317,7 @@ final class PDFDocumentStore: ObservableObject {
         return result
     }
 
-    private func setDocument(_ document: PDFDocument, url: URL?, dirty: Bool) {
+    private func setDocument(_ document: PDFDocument?, url: URL?, dirty: Bool) {
         isRestoringReadingState = true
         activeReadingDocumentIdentifier = nil
         selectedAnnotation = nil
@@ -1302,9 +1332,9 @@ final class PDFDocumentStore: ObservableObject {
         self.linkDestinationPage = 1
         self.extractionStartPage = 1
         self.extractionEndPage = 1
-        self.documentOutline = readDocumentOutline(from: document)
+        self.documentOutline = document.map(readDocumentOutline(from:)) ?? []
         activateReadingState(for: url, document: document)
-        let restoredPageIndex = restoredReadingPosition(in: document)
+        let restoredPageIndex = document.map(restoredReadingPosition(in:)) ?? 0
         refreshFormFields()
         self.revision += 1
         pdfView?.document = document
@@ -1336,8 +1366,9 @@ final class PDFDocumentStore: ObservableObject {
         syncFromPDFView(pdfView)
     }
 
-    private func activateReadingState(for url: URL?, document: PDFDocument) {
+    private func activateReadingState(for url: URL?, document: PDFDocument?) {
         guard let url,
+              let document,
               url.isFileURL,
               document.pageCount > 0 else {
             activeReadingDocumentIdentifier = nil
