@@ -89,6 +89,11 @@ final class AnnotationEditingPDFView: PDFView, NSMenuItemValidation {
     private weak var draggedPage: PDFPage?
     private var dragStartPoint = CGPoint.zero
     private var dragStartBounds = CGRect.zero
+    private var dragHasMoved = false
+
+    /// Undo belongs to the document store. PDFKit must not offer steps of its
+    /// own past the store's checks.
+    override var undoManager: UndoManager? { nil }
 
     override var acceptsFirstResponder: Bool {
         true
@@ -231,6 +236,7 @@ final class AnnotationEditingPDFView: PDFView, NSMenuItemValidation {
         let updatedViewPoint = convert(event.locationInWindow, from: nil)
         dragStartPoint = convert(updatedViewPoint, to: page)
         dragStartBounds = annotation.bounds
+        dragHasMoved = false
         needsDisplay = true
     }
 
@@ -255,7 +261,10 @@ final class AnnotationEditingPDFView: PDFView, NSMenuItemValidation {
             return
         }
 
-        guard editingStore.moveAnnotation(annotation, on: page, to: constrainedBounds) else { return }
+        guard editingStore.moveAnnotation(
+            annotation, on: page, to: constrainedBounds, continuing: dragHasMoved
+        ) else { return }
+        dragHasMoved = true
         needsDisplay = true
         autoscroll(with: event)
     }
@@ -290,13 +299,13 @@ final class AnnotationEditingPDFView: PDFView, NSMenuItemValidation {
         case 53:
             editingStore.clearAnnotationSelection()
         case 123:
-            editingStore.moveSelectedAnnotationBy(x: -step, y: 0)
+            editingStore.moveSelectedAnnotationBy(x: -step, y: 0, continuing: event.isARepeat)
         case 124:
-            editingStore.moveSelectedAnnotationBy(x: step, y: 0)
+            editingStore.moveSelectedAnnotationBy(x: step, y: 0, continuing: event.isARepeat)
         case 125:
-            editingStore.moveSelectedAnnotationBy(x: 0, y: -step)
+            editingStore.moveSelectedAnnotationBy(x: 0, y: -step, continuing: event.isARepeat)
         case 126:
-            editingStore.moveSelectedAnnotationBy(x: 0, y: step)
+            editingStore.moveSelectedAnnotationBy(x: 0, y: step, continuing: event.isARepeat)
         default:
             super.keyDown(with: event)
         }

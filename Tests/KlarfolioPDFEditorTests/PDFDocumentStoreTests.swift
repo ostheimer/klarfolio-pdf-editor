@@ -390,7 +390,7 @@ struct PDFDocumentStoreTests {
         store.setWorkspaceMode(.editing)
         store.addFreeTextAnnotation(text: "Vorher")
 
-        let annotation = try #require(store.selectedAnnotation)
+        var annotation = try #require(store.selectedAnnotation)
         let page = try #require(store.currentPage)
         #expect(annotation === page.annotations.first)
         #expect(store.selectedAnnotationPageIndex == 0)
@@ -404,6 +404,10 @@ struct PDFDocumentStoreTests {
         store.annotationColor = .red
         store.applySelectedAnnotationEdits()
 
+        // Die bearbeitete Fassung nimmt den Platz der bisherigen ein.
+        #expect(annotation.contents == "Vorher")
+        annotation = try #require(store.selectedAnnotation)
+        #expect(page.annotations == [annotation])
         #expect(annotation.contents == "Nachher")
         #expect(annotation.font?.pointSize == 20)
         #expect(store.revision > revisionBeforeEdit)
@@ -615,7 +619,7 @@ struct PDFDocumentStoreTests {
         #expect(store.linkDestinationPage == 1)
 
         store.applySelectedAnnotationEdits()
-        #expect(link.destination?.page === targetPage)
+        #expect(store.selectedAnnotation?.destination?.page === targetPage)
     }
 
     @Test("Beim Löschen einer Zielseite werden darauf gerichtete interne Links entfernt")

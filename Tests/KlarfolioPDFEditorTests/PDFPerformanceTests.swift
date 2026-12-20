@@ -82,6 +82,77 @@ struct PDFPerformanceTests {
         }
     }
 
+    @Test("Rückgängig bleibt bei 600 Seiten schnell und klein")
+    func undoInLargeDocument() throws {
+        try withStore(.largeDocument) { store, copy in
+            #expect(store.loadDocument(from: copy))
+            store.setWorkspaceMode(.editing)
+            // Blättern allein füllt PDFKits eigenen Zwischenspeicher.
+            let memoryUnused = footprint()
+            for step in 0..<100 { store.goToPage(step * 5) }
+            reportMemory("600 Seiten: nur blättern", since: memoryUnused)
+            let memoryBefore = footprint()
+            measure("600 Seiten: 100 Änderungen", limit: .seconds(60)) {
+                for step in 0..<100 {
+                    store.goToPage(step * 5)
+                    switch step % 4 {
+                    case 0: store.rotateCurrentPage(clockwise: true)
+                    case 1: store.deleteCurrentPage()
+                    case 2: store.addNoteAnnotation()
+                    default: store.moveCurrentPage(by: 1)
+                    }
+                }
+            }
+            reportMemory("600 Seiten: 100 Schritte im Verlauf", since: memoryBefore)
+            #expect(store.pageCount == 575)
+            measure("600 Seiten: 100-mal Rückgängig", limit: .seconds(60)) {
+                while store.undoLastChange() {}
+            }
+            #expect(store.pageCount == 600)
+            #expect(!store.isDirty)
+            measure("600 Seiten: 100-mal Wiederholen", limit: .seconds(60)) {
+                while store.redoLastChange() {}
+            }
+            #expect(store.pageCount == 575)
+            reportMemory("600 Seiten: nach Rückgängig und Wiederholen", since: memoryBefore)
+        }
+    }
+
+    @Test("Rückgängig bleibt bei 600 Formularfeldern schnell und klein")
+    func undoInFormHeavyDocument() throws {
+        try withStore(.formHeavy) { store, copy in
+            #expect(store.loadDocument(from: copy))
+            store.setWorkspaceMode(.editing)
+            let fields = store.formFields.filter { $0.kind == .text }
+            let memoryBefore = footprint()
+            for field in fields { #expect(store.updateFormTextField(field.id, value: "Wert \(field.name)")) }
+            reportMemory("600 Felder: 300 Schritte im Verlauf", since: memoryBefore)
+            var steps = 0
+            measure("600 Felder: 300-mal Rückgängig", limit: .seconds(60)) {
+                while store.undoLastChange() { steps += 1 }
+            }
+            #expect(steps == 300)
+            #expect(!store.isDirty)
+            #expect(store.formFields.filter { $0.kind == .text }.map(\.textValue) == fields.map(\.textValue))
+        }
+    }
+
+    private func footprint() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Int(info.phys_footprint) : 0
+    }
+
+    /// Nur zur Auskunft: Andere Tests laufen im selben Prozess mit.
+    private func reportMemory(_ label: String, since start: Int) {
+        print("MESSUNG \(label): \((footprint() - start) / 1_048_576) MB mehr Speicher")
+    }
+
     private func withStore(
         _ fixture: PDFTestFixture,
         _ body: (PDFDocumentStore, URL) throws -> Void

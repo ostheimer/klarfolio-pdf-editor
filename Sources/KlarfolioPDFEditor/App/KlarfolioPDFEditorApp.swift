@@ -4,7 +4,14 @@ import SwiftUI
 @main
 struct KlarfolioPDFEditorApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var store = PDFDocumentStore(recovery: .standard())
+    @StateObject private var store: PDFDocumentStore
+    @StateObject private var undoMenu: UndoMenuModel
+
+    init() {
+        let store = PDFDocumentStore(recovery: .standard())
+        _store = StateObject(wrappedValue: store)
+        _undoMenu = StateObject(wrappedValue: UndoMenuModel(store: store))
+    }
 
     var body: some Scene {
         WindowGroup("Klarfolio PDF Editor", id: "main") {
@@ -28,7 +35,7 @@ struct KlarfolioPDFEditorApp: App {
         // store; SwiftUI must not stack an extra window for each open event.
         .handlesExternalEvents(matching: [])
         .commands {
-            KlarfolioPDFEditorCommands(store: store)
+            KlarfolioPDFEditorCommands(store: store, undoMenu: undoMenu)
         }
 
         Window("Datenschutz", id: "privacy") {
@@ -237,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct KlarfolioPDFEditorCommands: Commands {
     @ObservedObject var store: PDFDocumentStore
+    @ObservedObject var undoMenu: UndoMenuModel
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -274,6 +282,20 @@ struct KlarfolioPDFEditorCommands: Commands {
             }
             .keyboardShortcut("w")
             .accessibilityIdentifier("closeDocumentWindow")
+        }
+
+        CommandGroup(replacing: .undoRedo) {
+            Button(undoMenu.undo.title) {
+                undoMenu.perform(.undo)
+            }
+            .keyboardShortcut("z")
+            .disabled(!undoMenu.undo.isEnabled)
+
+            Button(undoMenu.redo.title) {
+                undoMenu.perform(.redo)
+            }
+            .keyboardShortcut("z", modifiers: [.command, .shift])
+            .disabled(!undoMenu.redo.isEnabled)
         }
 
         CommandGroup(after: .toolbar) {

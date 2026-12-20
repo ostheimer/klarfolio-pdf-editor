@@ -16,6 +16,7 @@ Klarfolio PDF Editor soll ein schneller, kostenloser PDF-Reader und PDF-Editor f
 - PDF-Dateien und Bildseiten per sicherem Drag-and-drop öffnen beziehungsweise importieren
 - Vorhandene PDF-Textfelder und Checkboxen im Bearbeitungsmodus sicher ausfüllen und speichern
 - PDF öffnen, neu erstellen, speichern und unter neuem Namen sichern
+- Änderungen an Seiten, Anmerkungen, Formularfeldern und Zuschnitt rückgängig machen und wiederholen
 - Seitenvorschau mit direkter Seitennavigation
 - Leere Seiten einfügen, Seiten drehen, verschieben und löschen
 - Aktuelle Seite visuell zuschneiden und auf die volle Seitengröße zurücksetzen; Zuschneiden blendet Inhalte nur aus und ist keine sichere Schwärzung

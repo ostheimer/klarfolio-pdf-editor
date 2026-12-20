@@ -169,6 +169,14 @@ enum MarkupAnnotationKind {
         }
     }
 
+    var changeName: String {
+        switch self {
+        case .highlight: "Hervorheben"
+        case .underline: "Unterstreichen"
+        case .strikeOut: "Durchstreichen"
+        }
+    }
+
     var fallbackStatus: String {
         switch self {
         case .highlight: "Markiere zuerst Text zum Hervorheben."
