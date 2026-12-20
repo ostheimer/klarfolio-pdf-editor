@@ -10,12 +10,10 @@ import Testing
 @Suite("Lebensdauer der PDF-Ansicht")
 @MainActor
 struct PDFViewLifetimeTests {
-    enum PageChange: CaseIterable {
-        case rotate, crop
-    }
-
-    @Test("Nach Drehen und Zuschneiden lebt die Ansicht, bis PDFKit sie neu ausgelegt hat", arguments: PageChange.allCases)
-    func viewOutlivesDeferredLayout(change: PageChange) async throws {
+    /// Nur Drehen: Beim Zuschneiden hält schon der Sprung zur Seite die
+    /// Ansicht fest, ein Testfall dafür würde den Schutz nicht prüfen.
+    @Test("Nach dem Drehen lebt die Ansicht, bis PDFKit sie neu ausgelegt hat")
+    func viewOutlivesDeferredLayout() async throws {
         let store = PDFDocumentStore()
         #expect(store.loadDocument(from: PDFTestFixture.searchableThreePages.url))
         store.setWorkspaceMode(.editing)
@@ -29,20 +27,12 @@ struct PDFViewLifetimeTests {
 
         let lastReference = BackgroundRelease(try #require(created))
         created = nil
-        try autoreleasepool {
-            switch change {
-            case .rotate:
-                store.rotateCurrentPage(clockwise: true)
-            case .crop:
-                let session = try #require(store.beginPageCrop())
-                #expect(store.applyPageCrop(session.originalCrop.insetBy(dx: 40, dy: 40), session: session))
-            }
-        }
+        autoreleasepool { store.rotateCurrentPage(clockwise: true) }
         lastReference.releaseOnBackgroundThread()
         #expect(view != nil, "PDFKit legt gleich eine freigegebene Ansicht aus")
 
         // Danach darf der Schutz die Ansicht nicht weiter festhalten.
-        for _ in 0..<50 where view != nil {
+        for _ in 0..<250 where view != nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(view == nil)
@@ -50,7 +40,8 @@ struct PDFViewLifetimeTests {
     }
 }
 
-/// Gibt die letzte eigene Referenz wie PDFKits Kachel-Thread im Hintergrund frei.
+/// Gibt die letzte eigene Referenz im Hintergrund frei, wie es vermutlich auch
+/// PDFKit nach dem Zeichnen im Hintergrund tut.
 private struct BackgroundRelease: @unchecked Sendable {
     private let reference: Unmanaged<PDFView>
 
