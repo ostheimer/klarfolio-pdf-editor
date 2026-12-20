@@ -895,6 +895,7 @@ do {
 
     try pressWorkspaceToggle(in: application)
     try expectEditingMode(in: application)
+    pause(for: 0.6) // external-open deduplication interval: same URL as above
     try openFixture(unreadablePDFURL)
     pause(for: 0.8)
     try check(
