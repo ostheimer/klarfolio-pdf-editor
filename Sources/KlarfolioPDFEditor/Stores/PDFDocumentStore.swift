@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import os
 import PDFKit
 import UniformTypeIdentifiers
 
@@ -19,6 +20,15 @@ final class PDFDocumentStore: ObservableObject {
     private let unsavedChangesDecisionProvider: ((PDFDocumentStore) -> UnsavedChangesDecision)?
     private let saveChangesHandler: ((PDFDocumentStore) -> Bool)?
     private let passwordProvider: ((URL, Bool) -> String?)?
+    private let pdfWriter: SafePDFWriter
+    private let recovery: RecoveryStore?
+    private var recoverySchedule = RecoverySchedule()
+    private var recoveryTimer: Timer?
+    private let recoveryRetryDelay: TimeInterval = 30
+    /// The file as it was when it was opened or last saved here.
+    private var savedFileState: FileState?
+    /// Set while a restored backup has not been saved to a file yet.
+    @Published private(set) var restoredFrom: RecoveryInfo?
     private var formAnnotations: [String: PDFAnnotation] = [:]
     private var activeReadingDocumentIdentifier: String?
     private var isRestoringReadingState = false
@@ -46,7 +56,12 @@ final class PDFDocumentStore: ObservableObject {
     @Published var searchText = ""
     @Published var searchResultCount = 0
     @Published var zoomPercent = 100
-    @Published var isDirty = false
+    @Published var isDirty = false {
+        didSet {
+            // Saved or discarded: nothing is left that a crash could cost.
+            if !isDirty { discardRecoveryBackup() }
+        }
+    }
     @Published var statusMessage = "Bereit"
     @Published var revision = 0
     @Published private(set) var documentOutline: [PDFOutlineItem] = []
@@ -113,12 +128,16 @@ final class PDFDocumentStore: ObservableObject {
         preferences: UserDefaults = .standard,
         unsavedChangesDecisionProvider: ((PDFDocumentStore) -> UnsavedChangesDecision)? = nil,
         saveChangesHandler: ((PDFDocumentStore) -> Bool)? = nil,
-        passwordProvider: ((URL, Bool) -> String?)? = nil
+        passwordProvider: ((URL, Bool) -> String?)? = nil,
+        pdfWriter: SafePDFWriter = SafePDFWriter(),
+        recovery: RecoveryStore? = nil
     ) {
         self.preferences = preferences
         self.unsavedChangesDecisionProvider = unsavedChangesDecisionProvider
         self.saveChangesHandler = saveChangesHandler
         self.passwordProvider = passwordProvider
+        self.pdfWriter = pdfWriter
+        self.recovery = recovery
         workspaceMode = .reading
     }
 
@@ -152,7 +171,10 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     var documentTitle: String {
-        PDFUtilities.displayName(for: fileURL)
+        if fileURL == nil, let restoredFrom {
+            return restoredFrom.displayName
+        }
+        return PDFUtilities.displayName(for: fileURL)
     }
 
     var currentPage: PDFPage? {
@@ -311,14 +333,11 @@ final class PDFDocumentStore: ObservableObject {
         }
 
         if let fileURL {
-            if document.write(to: fileURL) {
-                isDirty = false
-                statusMessage = "\(fileURL.lastPathComponent) gespeichert"
-                return true
-            } else {
-                statusMessage = "Das PDF konnte nicht gespeichert werden."
-                return false
-            }
+            guard replaceFile(at: fileURL, with: document) else { return false }
+            savedFileState = FileState(path: fileURL.path)
+            isDirty = false
+            statusMessage = "\(fileURL.lastPathComponent) gespeichert"
+            return true
         }
 
         return saveDocumentAs()
@@ -335,6 +354,12 @@ final class PDFDocumentStore: ObservableObject {
         panel.allowedContentTypes = [.pdf]
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = documentTitle
+        if fileURL == nil, let restoredFrom {
+            panel.nameFieldStringValue = restoredFrom.suggestedFileName
+            if let originalPath = restoredFrom.originalPath {
+                panel.directoryURL = URL(fileURLWithPath: originalPath).deletingLastPathComponent()
+            }
+        }
         panel.message = "PDF sichern"
 
         guard panel.runModal() == .OK, let url = panel.url else {
@@ -342,17 +367,27 @@ final class PDFDocumentStore: ObservableObject {
         }
 
         guard self.document === document, requirePermission(.save) else { return false }
-        if document.write(to: url) {
-            fileURL = url
-            activateReadingState(for: url, document: document)
-            persistCurrentReadingPosition()
-            isDirty = false
-            statusMessage = "\(url.lastPathComponent) gespeichert"
+        guard replaceFile(at: url, with: document) else { return false }
+        fileURL = url
+        savedFileState = FileState(path: url.path)
+        restoredFrom = nil
+        activateReadingState(for: url, document: document)
+        persistCurrentReadingPosition()
+        isDirty = false
+        statusMessage = "\(url.lastPathComponent) gespeichert"
+        return true
+    }
+
+    private func replaceFile(at url: URL, with document: PDFDocument) -> Bool {
+        do {
+            try pdfWriter.write(document, to: url)
             return true
-        } else {
+        } catch SafePDFWriter.Failure.destinationIsReadOnly {
+            statusMessage = "Das PDF konnte nicht gespeichert werden: Die Datei ist schreibgeschützt."
+        } catch {
             statusMessage = "Das PDF konnte nicht gespeichert werden."
-            return false
         }
+        return false
     }
 
     @discardableResult
@@ -402,6 +437,98 @@ final class PDFDocumentStore: ObservableObject {
         }
         setWorkspaceMode(.reading)
         statusMessage = "Änderungen verworfen"
+    }
+
+    // MARK: - Backup of unsaved changes
+
+    private func scheduleRecoveryBackup(minimumDelay: TimeInterval = 0) {
+        guard recovery != nil else { return }
+        let delay = max(minimumDelay, recoverySchedule.change(at: Date()))
+        recoveryTimer?.invalidate()
+        // Default mode only: never during scrolling, dragging or a dialog.
+        recoveryTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.backUpUnsavedChanges() }
+        }
+    }
+
+    /// Never touches the original. Protected PDFs cannot become dirty; the
+    /// check keeps decrypted contents out of the backup in any case.
+    @discardableResult
+    func backUpUnsavedChanges() -> Bool {
+        recoveryTimer?.invalidate()
+        recoveryTimer = nil
+        guard let recovery, let document, isDirty, document.pageCount > 0,
+              !protection.isEncrypted, protection.allows(.save) else {
+            return false
+        }
+
+        let started = Date()
+        do {
+            try recovery.save(document, info: RecoveryInfo(
+                displayName: documentTitle,
+                originalPath: fileURL?.path ?? restoredFrom?.originalPath,
+                originalState: fileURL == nil ? restoredFrom?.originalState : savedFileState,
+                savedAt: started,
+                pageCount: document.pageCount,
+                currentPageIndex: currentPageIndex
+            ))
+            recoverySchedule.finished(duration: Date().timeIntervalSince(started))
+            return true
+        } catch {
+            recoverySchedule.finished(duration: Date().timeIntervalSince(started))
+            // For example a full disk. No document details in the log.
+            scheduleRecoveryBackup(minimumDelay: recoveryRetryDelay)
+            Logger(subsystem: "at.ostheimer.klarfoliopdf", category: "recovery")
+                .error("Backup of unsaved changes failed")
+            return false
+        }
+    }
+
+    /// Also called when the app quits regularly.
+    func discardRecoveryBackup() {
+        recoveryTimer?.invalidate()
+        recoveryTimer = nil
+        recoverySchedule.reset()
+        recovery?.discardCurrent()
+    }
+
+    /// Shows a backup as an unsaved document. It has no file on purpose: the
+    /// original is only replaced when the user chooses it while saving.
+    @discardableResult
+    func restore(_ pending: RecoveryStore.Pending) -> Bool {
+        guard let recovery, !isOpeningDocument else { return false }
+        guard let restored = recovery.document(of: pending),
+              !restored.isLocked, restored.pageCount > 0 else {
+            statusMessage = "Die gesicherten Änderungen konnten nicht geöffnet werden."
+            return false
+        }
+        guard confirmDiscardingUnsavedChanges() else { return false }
+
+        setDocument(restored, url: nil, dirty: true)
+        recovery.adopt(pending)
+        restoredFrom = pending.info
+        setWorkspaceMode(.reading)
+        goToPage(min(max(pending.info.currentPageIndex, 0), restored.pageCount - 1))
+        statusMessage = "\(pending.info.displayName) wiederhergestellt"
+        return true
+    }
+
+    /// Offers backups of an unexpectedly ended session, newest first. Only
+    /// one document is open at a time, so restoring one keeps the others for
+    /// the next start, just like „Später“.
+    func offerRecovery(decide: @MainActor (RecoveryInfo) -> RecoveryDecision = RecoveryPrompt.ask) {
+        guard let recovery else { return }
+        for pending in recovery.pending() {
+            switch decide(pending.info) {
+            case .restore:
+                restore(pending)
+                return
+            case .discard:
+                recovery.remove(pending)
+            case .later:
+                return
+            }
+        }
     }
 
     private func presentUnsavedChangesAlert() -> UnsavedChangesDecision {
@@ -1323,8 +1450,12 @@ final class PDFDocumentStore: ObservableObject {
         selectedAnnotation = nil
         selectedAnnotationPageIndex = nil
         selectedAnnotationText = ""
+        // The replaced document was saved or deliberately discarded before.
+        discardRecoveryBackup()
+        restoredFrom = nil
         self.document = document
         self.fileURL = url
+        self.savedFileState = url.flatMap { FileState(path: $0.path) }
         self.isDirty = dirty
         self.currentPageIndex = 0
         self.searchText = ""
@@ -1361,6 +1492,7 @@ final class PDFDocumentStore: ObservableObject {
         }
         isDirty = true
         revision += 1
+        scheduleRecoveryBackup()
         statusMessage = message
         pdfView?.needsDisplay = true
         syncFromPDFView(pdfView)
@@ -1909,7 +2041,7 @@ final class PDFDocumentStore: ObservableObject {
         preparedDocument: PDFDocument
     ) -> Bool {
         guard requirePermission(.exportPages) else { return false }
-        guard preparedDocument.write(to: url) else {
+        guard (try? pdfWriter.write(preparedDocument, to: url)) != nil else {
             statusMessage = "Die ausgewählten Seiten konnten nicht gesichert werden."
             return false
         }

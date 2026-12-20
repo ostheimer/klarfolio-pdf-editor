@@ -46,6 +46,9 @@ Das Run-Skript baut das SwiftPM-Executable, legt ein lokales `.app`-Bundle unter
 | `PDFModels.swift` | UI-Enums für Arbeitsmodus, Seitenleistenbereiche, Werkzeuge, Farben und Layouts. |
 | `PDFFormModels.swift` | Stabile, überprüfbare Modelle vorhandener PDF-Textfelder und Checkboxen mit Feldidentität, Seite, Wert, Schreibschutz und Zeichenlimit. |
 | `PDFReadingNavigationModels.swift` | Verschachtelte PDF-Outline-Einträge und lokal serialisierbare persönliche Seiten-Lesezeichen. |
+| `SafePDFWriter.swift` | Ersetzt eine Datei nur durch eine vollständig geschriebene, lesbare PDF; siehe [Sicheres Speichern](safe-saving.md). |
+| `RecoveryStore.swift` | Lokale Sicherung ungespeicherter Änderungen je Sitzung samt Zeitplan. |
+| `RecoveryPrompt.swift` | Frage nach einem Absturz: Wiederherstellen, Verwerfen oder Später. |
 | `PDFUtilities.swift` | Hilfsfunktionen für leere Seiten, Anzeigegrößen und Dateinamen. |
 | `PDFFileDrop.swift` | Reine, testbare Klassifikation lokaler PDF- und Bild-Drops einschließlich Lese-/Bearbeitungsmodus und Ablehnung mehrdeutiger Eingaben. |
 | `TestFixtures/` | Synthetische, versionierte und lizenzfreie Referenz-PDFs mit dokumentierter Herkunft und erwartetem Verhalten. |

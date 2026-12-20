@@ -12,7 +12,7 @@ struct PrivacyNoticeView: View {
 
                 privacySection(
                     title: "Dokumente",
-                    text: "Die App öffnet und speichert nur Dateien und Speicherorte, die du über die macOS-Dateiauswahl, den Finder oder „Öffnen mit“ freigibst. Dokumentinhalte werden nach dem aktuellen Funktionsumfang nicht an den Anbieter oder an Dritte übertragen."
+                    text: "Die App öffnet und speichert nur Dateien und Speicherorte, die du über die macOS-Dateiauswahl, den Finder oder „Öffnen mit“ freigibst. Dokumentinhalte werden nach dem aktuellen Funktionsumfang nicht an den Anbieter oder an Dritte übertragen. Solange Änderungen nicht gespeichert sind, sichert die App sie zusätzlich in ihrem eigenen Bereich auf diesem Mac, damit sie nach einem Absturz nicht verloren sind."
                 )
 
                 privacySection(
