@@ -313,10 +313,82 @@ struct RecoveryTests {
         }
         #expect(info.original == .changed)
         #expect(info.suggestedFileName == "Original (wiederhergestellt).pdf")
-        #expect(RecoveryPrompt.message(for: info).hasSuffix("Achtung: Das Original wurde danach noch geändert."))
+        #expect(RecoveryPrompt.message(for: info).hasSuffix("Achtung: Das Original wurde inzwischen geändert."))
 
         try FileManager.default.removeItem(at: url)
         #expect(info.original == .missing)
+    }
+
+    @Test("Bei einer Verknüpfung zählt die Änderung der Datei dahinter")
+    func recognisesChangeBehindSymbolicLink() throws {
+        let workspace = try Workspace()
+        let target = try workspace.copy(.searchableThreePages)
+        let link = workspace.directory.appendingPathComponent("Verknüpfung.pdf")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        try workspace.crashAfterEditing(link)
+        let info = try #require(workspace.makeStore().recovery.pending().first).info
+        #expect(info.original == .unchanged)
+
+        try Data(contentsOf: PDFTestFixture.mergeTwoPages.url).write(to: target)
+        #expect(info.original == .changed)
+    }
+
+    @Test("Ändert sich die Datei während einer Rückfrage beim Öffnen, gilt das Original als geändert")
+    func recordsStateBeforeQuestions() throws {
+        let workspace = try Workspace()
+        let url = try workspace.copy(.searchableThreePages)
+        do {
+            let store = PDFDocumentStore(
+                preferences: workspace.preferences,
+                unsavedChangesDecisionProvider: { _ in
+                    try? Data(contentsOf: PDFTestFixture.mergeTwoPages.url).write(to: url)
+                    return .discard
+                },
+                recovery: RecoveryStore(rootDirectory: workspace.recoveryRoot)
+            )
+            #expect(store.createBlankDocument())
+            store.isDirty = true
+            #expect(store.loadDocument(from: url))
+            store.setWorkspaceMode(.editing)
+            store.addBlankPage()
+            #expect(store.backUpUnsavedChanges())
+        }
+        #expect(try #require(workspace.makeStore().recovery.pending().first).info.original == .changed)
+    }
+
+    @Test("Während ein Dokument geöffnet wird, wartet die Frage")
+    func waitsForOpeningDocument() throws {
+        let workspace = try Workspace()
+        try workspace.crashAfterEditing(try workspace.copy(.searchableThreePages))
+        var offer: (() -> Bool)?
+        var offeredWhileOpening: Bool?
+        let store = PDFDocumentStore(
+            preferences: workspace.preferences,
+            passwordProvider: { _, _ in
+                offeredWhileOpening = offer?()
+                return nil
+            },
+            recovery: RecoveryStore(rootDirectory: workspace.recoveryRoot)
+        )
+        var questions = 0
+        offer = { store.offerRecovery { _ in questions += 1; return .later } }
+        #expect(!store.loadDocument(from: PDFTestFixture.password.url))
+        #expect(offeredWhileOpening == false && questions == 0)
+        #expect(offer?() == true && questions == 1)
+        offer = nil
+    }
+
+    @Test("Wird der Sicherungsordner von außen gelöscht, legt die nächste Sicherung ihn neu an")
+    func survivesRemovedFolder() throws {
+        let workspace = try Workspace()
+        let (store, _) = workspace.makeStore()
+        #expect(store.createBlankDocument())
+        store.setWorkspaceMode(.editing)
+        store.addBlankPage()
+        #expect(store.backUpUnsavedChanges())
+        try FileManager.default.removeItem(at: workspace.recoveryRoot)
+        #expect(store.backUpUnsavedChanges())
+        #expect(workspace.sessions.count == 1)
     }
 
     @Test("Eigenes Speichern vor dem Absturz gilt nicht als fremde Änderung")

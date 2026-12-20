@@ -263,6 +263,8 @@ final class PDFDocumentStore: ObservableObject {
         defer { isOpeningDocument = false }
         let previousDocument = document
         let previousRevision = revision
+        // Before reading and before any question, which may stay open long.
+        let fileState = FileState(path: url.path)
         guard let pdfDocument = PDFDocument(url: url) else {
             statusMessage = "Die Datei konnte nicht geöffnet werden."
             return false
@@ -290,7 +292,7 @@ final class PDFDocumentStore: ObservableObject {
         }
 
         guard document === previousDocument else { return false }
-        setDocument(pdfDocument, url: url, dirty: false)
+        setDocument(pdfDocument, url: url, dirty: false, fileState: fileState)
         setWorkspaceMode(.reading)
         statusMessage = "\(url.lastPathComponent) geöffnet"
         return true
@@ -427,11 +429,12 @@ final class PDFDocumentStore: ObservableObject {
     private func revertToSavedState() {
         // Only unprotected PDFs can be edited, so a file that now needs a
         // password or cannot be read has no saved state to return to.
+        let fileState = fileURL.flatMap { FileState(path: $0.path) }
         if let fileURL,
            let savedDocument = PDFDocument(url: fileURL),
            !savedDocument.isLocked,
            savedDocument.pageCount > 0 {
-            setDocument(savedDocument, url: fileURL, dirty: false)
+            setDocument(savedDocument, url: fileURL, dirty: false, fileState: fileState)
         } else {
             setDocument(nil, url: nil, dirty: false)
         }
@@ -516,19 +519,23 @@ final class PDFDocumentStore: ObservableObject {
     /// Offers backups of an unexpectedly ended session, newest first. Only
     /// one document is open at a time, so restoring one keeps the others for
     /// the next start, just like „Später“.
-    func offerRecovery(decide: @MainActor (RecoveryInfo) -> RecoveryDecision = RecoveryPrompt.ask) {
-        guard let recovery else { return }
+    /// Returns false while a document is being opened: then ask again later.
+    @discardableResult
+    func offerRecovery(decide: @MainActor (RecoveryInfo) -> RecoveryDecision = RecoveryPrompt.ask) -> Bool {
+        guard let recovery else { return true }
+        guard !isOpeningDocument else { return false }
         for pending in recovery.pending() {
             switch decide(pending.info) {
             case .restore:
                 restore(pending)
-                return
+                return true
             case .discard:
                 recovery.remove(pending)
             case .later:
-                return
+                return true
             }
         }
+        return true
     }
 
     private func presentUnsavedChangesAlert() -> UnsavedChangesDecision {
@@ -1444,7 +1451,7 @@ final class PDFDocumentStore: ObservableObject {
         return result
     }
 
-    private func setDocument(_ document: PDFDocument?, url: URL?, dirty: Bool) {
+    private func setDocument(_ document: PDFDocument?, url: URL?, dirty: Bool, fileState: FileState? = nil) {
         isRestoringReadingState = true
         activeReadingDocumentIdentifier = nil
         selectedAnnotation = nil
@@ -1455,7 +1462,7 @@ final class PDFDocumentStore: ObservableObject {
         restoredFrom = nil
         self.document = document
         self.fileURL = url
-        self.savedFileState = url.flatMap { FileState(path: $0.path) }
+        self.savedFileState = fileState
         self.isDirty = dirty
         self.currentPageIndex = 0
         self.searchText = ""

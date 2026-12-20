@@ -69,6 +69,16 @@ struct SafePDFWriter {
         }
     }
 
+    /// Writes a file that does not exist yet, without a staging copy elsewhere.
+    func writeNew(_ document: PDFDocument, to url: URL) throws {
+        guard writeDocument(document, url),
+              Self.synchronizeToDisk(url),
+              Self.isCompletePDF(at: url, pageCount: document.pageCount) else {
+            try? fileManager.removeItem(at: url)
+            throw Failure.incompleteOutput
+        }
+    }
+
     /// Without this, a power loss could leave the new name pointing to data
     /// that never reached the disk.
     static func synchronizeToDisk(_ url: URL) -> Bool {

@@ -70,8 +70,8 @@ final class AppKitDocumentWindowPresenter: DocumentWindowPresenting {
     func presentDocumentWindow(openingNewWindowIfNeeded: Bool) -> Bool {
         // Hidden apps (Cmd-H) report their windows as invisible; unhide first
         // so the existing window is found instead of opening a second one.
-        if NSApp.isHidden {
-            NSApp.unhide(nil)
+        if NSApplication.shared.isHidden {
+            NSApplication.shared.unhide(nil)
         }
         let window = mainDocumentWindow()
         let state = window.map {
@@ -100,7 +100,7 @@ final class AppKitDocumentWindowPresenter: DocumentWindowPresenting {
                 // app as active (cooperative activation since macOS 14).
                 window?.orderFrontRegardless()
             case .activateApp:
-                NSApp.activate()
+                NSApplication.shared.activate()
             }
         }
         return window != nil
@@ -135,7 +135,7 @@ final class AppKitDocumentWindowPresenter: DocumentWindowPresenting {
     }
 
     private func mainDocumentWindow() -> NSWindow? {
-        let candidates = NSApp.windows.filter { window in
+        let candidates = NSApplication.shared.windows.filter { window in
             window.identifier?.rawValue.hasPrefix(Self.mainWindowIdentifierPrefix) == true
                 && (window.isVisible || window.isMiniaturized)
         }

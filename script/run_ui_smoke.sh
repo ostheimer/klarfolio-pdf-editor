@@ -607,6 +607,22 @@ func recoveryQuestionIsVisible(in application: NSRunningApplication) -> Bool {
     }
 }
 
+/// A backup of an earlier aborted run, or a real one, is never discarded
+/// here: it is postponed, at every start again.
+func postponeRecovery(in application: NSRunningApplication) throws {
+    pause(for: 1) // The question follows shortly after the window.
+    guard recoveryQuestionIsVisible(in: application) else { return }
+    try pressElement(named: "recovery.later", in: application)
+    try awaitCondition("an unrelated backup to be postponed") {
+        !recoveryQuestionIsVisible(in: application)
+    }
+}
+
+func recoveryQuestionMentions(_ text: String, in application: NSRunningApplication) -> Bool {
+    recoveryQuestionIsVisible(in: application)
+        && snapshot(for: application).contains { visibleText(of: $0).contains("„\(text)“") }
+}
+
 /// Ends the real app like a crash, without any chance to clean up.
 func restoreAfterKill(
     documentAt documentURL: URL,
@@ -633,7 +649,7 @@ func restoreAfterKill(
     var application = try launch()
     tracking(application)
     try awaitCondition("the question about unsaved changes after a crash") {
-        recoveryQuestionIsVisible(in: application)
+        recoveryQuestionMentions(documentURL.lastPathComponent, in: application)
     }
     try check(
         snapshot(for: application).contains {
@@ -649,7 +665,9 @@ func restoreAfterKill(
 
     application = try launch()
     tracking(application)
-    try awaitCondition("the postponed question at the next start") { recoveryQuestionIsVisible(in: application) }
+    try awaitCondition("the postponed question at the next start") {
+        recoveryQuestionMentions(documentURL.lastPathComponent, in: application)
+    }
     try pressElement(named: "recovery.restore", in: application)
     try awaitCondition("the restored unsaved document") {
         element(named: "documentEditedIndicator", in: application) != nil
@@ -668,7 +686,11 @@ func restoreAfterKill(
     tracking(application)
     try expectReadingMode(in: application)
     pause(for: 2)
-    try check(!recoveryQuestionIsVisible(in: application), "discarded changes were offered again")
+    try check(
+        !recoveryQuestionMentions(documentURL.lastPathComponent, in: application),
+        "discarded changes were offered again"
+    )
+    try postponeRecovery(in: application)
     try check(try Data(contentsOf: documentURL) == original, "discarding changed the original PDF")
     return application
 }
@@ -736,11 +758,7 @@ do {
     try awaitCondition("the workspace-mode toolbar button") {
         element(named: "workspaceModeToggle", in: application) != nil
     }
-    pause(for: 1)
-    // A backup left by an earlier aborted run, or a real one, is kept.
-    if recoveryQuestionIsVisible(in: application) {
-        try pressElement(named: "recovery.later", in: application)
-    }
+    try postponeRecovery(in: application)
     try expectReadingMode(in: application)
     print("PASS a fresh app launch starts in reading mode")
 
@@ -1129,6 +1147,7 @@ do {
 
     application = try launch()
     activeApplication = application
+    try postponeRecovery(in: application)
     try expectReadingMode(in: application)
     print("PASS a clean restart resets an earlier editing session to reading mode")
 

@@ -113,8 +113,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func offerRecoveryOnce() {
         guard !didOfferRecovery else { return }
         didOfferRecovery = true
+        scheduleRecovery()
+    }
+
+    private func scheduleRecovery() {
         scheduleRecoveryOffer { [weak self] in
-            self?.documentStore?.offerRecovery()
+            guard let self, let documentStore = self.documentStore else { return }
+            // For example while a password is being asked for.
+            if !documentStore.offerRecovery() { self.scheduleRecovery() }
         }
     }
 

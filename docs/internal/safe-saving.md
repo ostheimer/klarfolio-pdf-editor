@@ -17,7 +17,7 @@ Gemessen am 20.12.2026 auf macOS 26.7.3 mit `PDFDocument.write(to:)` direkt auf 
 
 ## Sicherung
 
-- `RecoveryStore` hält je laufender App genau eine Sicherung unter `Application Support/<Bundle-ID>/Recovery/<Sitzung>/`, in der Sandbox also im Container der App. Nur der Benutzer darf sie lesen, Time Machine ist ausgenommen.
+- `RecoveryStore` hält je laufender App genau eine Sicherung unter `Application Support/<Bundle-ID>/Recovery/<Sitzung>/`, in der Sandbox also im Container der App. Geschrieben wird direkt in diesen Ordner, nicht über einen Zwischenordner des Systems. Nur der Benutzer darf sie lesen, Time Machine ist ausgenommen.
 - Gesichert wird nach zwei Sekunden Pause, bei durchgehender Arbeit spätestens nach 20 Sekunden, nie beim Scrollen, Ziehen oder in einem Dialog. PDFKit muss dafür auf dem Hauptthread schreiben; dauert das lange, werden die Abstände entsprechend größer.
 - Eine Sperrdatei zeigt, ob die Sitzung noch läuft. Das System löst die Sperre bei jedem Prozessende; eine Sicherung ohne Sperre stammt deshalb immer von einem unerwarteten Ende.
 - Speichern, Verwerfen und reguläres Beenden löschen die Sicherung. Scheitert eine neue Sicherung, bleibt die vorherige gültig und die App versucht es nach 30 Sekunden erneut.

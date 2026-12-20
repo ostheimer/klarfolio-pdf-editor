@@ -7,7 +7,9 @@ struct FileState: Codable, Equatable {
     var modifiedAt: Date
 
     init?(path: String) {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+        // The file behind a symbolic link counts, just as when saving.
+        let resolvedPath = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: resolvedPath),
               let size = attributes[.size] as? Int,
               let modifiedAt = attributes[.modificationDate] as? Date else {
             return nil
@@ -126,7 +128,7 @@ final class RecoveryStore {
         // The previous backup stays valid until the new one is complete.
         let documentURL = directory.appendingPathComponent("\(UUID().uuidString).pdf")
         do {
-            try writer.write(document, to: documentURL)
+            try writer.writeNew(document, to: documentURL)
             try JSONEncoder().encode(Record(info: info, documentName: documentURL.lastPathComponent))
                 .write(to: directory.appendingPathComponent(Self.recordName), options: .atomic)
         } catch {
@@ -210,7 +212,9 @@ final class RecoveryStore {
     }
 
     private func currentSession() throws -> Session {
-        if let session { return session }
+        // The folder may have been removed from outside meanwhile.
+        if let session, fileManager.fileExists(atPath: session.directory.path) { return session }
+        session = nil
         try fileManager.createDirectory(
             at: rootDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )

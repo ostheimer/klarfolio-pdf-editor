@@ -40,7 +40,7 @@ enum RecoveryPrompt {
         case .unchanged:
             return text + " Das Original ist unverändert."
         case .changed:
-            return text + " Achtung: Das Original wurde danach noch geändert."
+            return text + " Achtung: Das Original wurde inzwischen geändert."
         case .missing:
             return text + " Das Original ist nicht mehr am bisherigen Ort."
         case .none, .unknown:
