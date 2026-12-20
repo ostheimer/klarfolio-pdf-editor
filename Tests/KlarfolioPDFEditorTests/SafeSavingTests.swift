@@ -9,19 +9,16 @@ import Testing
 struct SafeSavingTests {
     private final class Workspace {
         let directory: URL
-        let suiteName = "at.ostheimer.klarfoliopdf.SafeSaving.\(UUID().uuidString)"
-        let preferences: UserDefaults
+        let preferences = TestPreferences()
 
         init() throws {
             directory = FileManager.default.temporaryDirectory
                 .appendingPathComponent("KlarfolioSafeSaving-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-            preferences = try #require(UserDefaults(suiteName: suiteName))
         }
 
         deinit {
             try? FileManager.default.removeItem(at: directory)
-            preferences.removePersistentDomain(forName: suiteName)
         }
 
         func copy(_ fixture: PDFTestFixture, as name: String = "Original.pdf") throws -> URL {

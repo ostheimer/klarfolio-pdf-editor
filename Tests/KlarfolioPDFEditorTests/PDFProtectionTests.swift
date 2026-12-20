@@ -9,21 +9,19 @@ struct PDFProtectionTests {
     @Test("Passwörter werden nicht in Preferences abgelegt; Eigentümerzugang hebt die Speichergrenze nicht auf")
     @MainActor
     func ownerUnlockDoesNotPersistPassword() throws {
-        let name = "KlarfolioPasswordTests.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: name))
-        defer { preferences.removePersistentDomain(forName: name) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences, passwordProvider: { _, _ in "klarfolio-test-owner" })
         #expect(store.loadDocument(from: PDFTestFixture.password.url))
         store.setWorkspaceMode(.editing)
         #expect(!store.canPerform(.save) && !store.canPerform(.annotate))
-        let values = String(describing: preferences.persistentDomain(forName: name))
+        let values = String(describing: preferences.storedValues)
         #expect(!values.contains("klarfolio-test-owner") && !values.contains("klarfolio-test-open"))
     }
 
     @Test("Fehlgeschlagenes Speichern verhindert auch nach Passwortöffnung den Dokumentwechsel")
     @MainActor
     func failedSaveAfterUnlockPreservesDocument() {
-        let store = PDFDocumentStore(unsavedChangesDecisionProvider: { _ in .save },
+        let store = PDFDocumentStore(preferences: TestPreferences(), unsavedChangesDecisionProvider: { _ in .save },
                                      saveChangesHandler: { _ in false },
                                      passwordProvider: { _, _ in "klarfolio-test-open" })
         store.createBlankDocument()
@@ -37,7 +35,7 @@ struct PDFProtectionTests {
     @MainActor
     func retryThenUnlock() throws {
         var retries: [Bool] = []
-        let store = PDFDocumentStore(passwordProvider: { _, retry in
+        let store = PDFDocumentStore(preferences: TestPreferences(), passwordProvider: { _, retry in
             retries.append(retry)
             return retry ? "klarfolio-test-open" : "wrong"
         })
@@ -56,7 +54,7 @@ struct PDFProtectionTests {
     @MainActor
     func retryThenCancelKeepsSelection() throws {
         var tries = 0
-        let store = PDFDocumentStore(passwordProvider: { _, _ in
+        let store = PDFDocumentStore(preferences: TestPreferences(), passwordProvider: { _, _ in
             tries += 1
             return tries == 1 ? "wrong" : nil
         })
@@ -77,7 +75,7 @@ struct PDFProtectionTests {
     @Test("Erfolgreiches Entsperren respektiert danach Abbrechen im Dirty-Guard")
     @MainActor
     func unlockThenCancelReplacement() {
-        let store = PDFDocumentStore(unsavedChangesDecisionProvider: { _ in .cancel },
+        let store = PDFDocumentStore(preferences: TestPreferences(), unsavedChangesDecisionProvider: { _ in .cancel },
                                      passwordProvider: { _, _ in "klarfolio-test-open" })
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
@@ -92,7 +90,7 @@ struct PDFProtectionTests {
     @MainActor
     func staleUnlockIsRejected() {
         var store: PDFDocumentStore!
-        store = PDFDocumentStore(passwordProvider: { _, _ in
+        store = PDFDocumentStore(preferences: TestPreferences(), passwordProvider: { _, _ in
             store.document = PDFUtilities.blankDocument()
             return "klarfolio-test-open"
         })
@@ -104,7 +102,7 @@ struct PDFProtectionTests {
     @Test("Echte Signatur und negative Kontrollen werden strukturell unterschieden", arguments: [PDFTestFixture.signed, .emptySignature, .signaturePlaceholder, .interactiveForm])
     @MainActor
     func signatureControls(fixture: PDFTestFixture) throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         #expect(store.loadDocument(from: fixture.url))
         #expect(store.protection.signature == (fixture == .signed ? .present : .none))
         store.setWorkspaceMode(.editing)
@@ -163,7 +161,7 @@ struct PDFProtectionTests {
     @MainActor
     func protectedEntryPoints(fixture: PDFTestFixture) throws {
         let source = try Data(contentsOf: fixture.url)
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         #expect(store.loadDocument(from: fixture.url))
         store.setWorkspaceMode(.editing)
         let page = try #require(store.currentPage)
@@ -209,7 +207,7 @@ struct PDFProtectionTests {
     @Test("Geschützte Importquellen verursachen keinen teilweisen Merge", arguments: [PDFTestFixture.password, .restricted, .signed])
     @MainActor
     func protectedMergeSources(fixture: PDFTestFixture) {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         let revision = store.revision
@@ -222,7 +220,7 @@ struct PDFProtectionTests {
     @Test("Widget, fremde Annotation und verspäteter Drag umgehen den Store nicht")
     @MainActor
     func annotationIdentityAndMode() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.loadDocument(from: PDFTestFixture.interactiveForm.url)
         store.setWorkspaceMode(.editing)
         let page = try #require(store.currentPage)
@@ -246,7 +244,7 @@ struct PDFProtectionTests {
     @Test("PDFView blockiert direkte Copy-, Print- und Reset-Aktionen bei fehlendem Recht")
     @MainActor
     func nativeActions() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.loadDocument(from: PDFTestFixture.restricted.url)
         let view = AnnotationEditingPDFView()
         view.editingStore = store
@@ -271,7 +269,7 @@ struct PDFProtectionTests {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
         try Data(contentsOf: PDFTestFixture.interactiveForm.url).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.loadDocument(from: url)
         store.setWorkspaceMode(.editing)
         store.addNoteAnnotation()
@@ -285,7 +283,7 @@ struct PDFProtectionTests {
     @MainActor
     func cancelledPasswordPreservesDirtyDocument() throws {
         var discardPrompts = 0
-        let store = PDFDocumentStore(unsavedChangesDecisionProvider: { _ in
+        let store = PDFDocumentStore(preferences: TestPreferences(), unsavedChangesDecisionProvider: { _ in
             discardPrompts += 1
             return .discard
         }, passwordProvider: { _, _ in nil })
@@ -306,7 +304,7 @@ struct PDFProtectionTests {
         let data = try Data(contentsOf: fixture.url)
         try data.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         #expect(store.loadDocument(from: url))
         #expect(!store.saveDocument())
         #expect(try Data(contentsOf: url) == data)
@@ -315,7 +313,7 @@ struct PDFProtectionTests {
     @Test("Direkte Store-Aufrufe ändern im Lesemodus keine Seiten oder Annotationen")
     @MainActor
     func readerDirectMutations() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         #expect(store.loadDocument(from: PDFTestFixture.interactiveForm.url))
         let page = try #require(store.currentPage)
         let annotations = page.annotations.count
@@ -331,7 +329,7 @@ struct PDFProtectionTests {
     @Test("Geschützte und signierte Dokumente verhindern direkt aufgerufene Änderungen", arguments: [PDFTestFixture.restricted, .signed])
     @MainActor
     func protectedDirectMutations(fixture: PDFTestFixture) throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         #expect(store.loadDocument(from: fixture.url))
         store.setWorkspaceMode(.editing)
         let page = try #require(store.currentPage)

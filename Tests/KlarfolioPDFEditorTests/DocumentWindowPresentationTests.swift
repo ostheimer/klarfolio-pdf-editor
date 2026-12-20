@@ -44,7 +44,7 @@ struct DocumentWindowPresentationTests {
     @MainActor
     func externalOpenPresentsExistingWindowBeforeLoading() {
         let presenter = RecordingWindowPresenter(hasWindow: true)
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         presenter.onPresent = { presenter.documentLoadedAtPresentation = store.hasDocument }
         let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { _ in
             Issue.record("Bei vorhandenem Fenster ist keine spätere Anzeige nötig")
@@ -63,7 +63,7 @@ struct DocumentWindowPresentationTests {
         let presenter = RecordingWindowPresenter(hasWindow: false)
         var scheduled: [@MainActor () -> Void] = []
         let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { scheduled.append($0) })
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         delegate.register(documentStore: store)
 
         #expect(delegate.openExternalDocumentURLs([PDFTestFixture.searchableThreePages.url]))
@@ -88,7 +88,7 @@ struct DocumentWindowPresentationTests {
         let presenter = RecordingWindowPresenter(hasWindow: false)
         var scheduled: [@MainActor () -> Void] = []
         let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { scheduled.append($0) })
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         delegate.register(documentStore: store)
         // SwiftUI can run `onAppear` of the new window inside `openWindow`.
         presenter.onPresent = {
@@ -112,7 +112,7 @@ struct DocumentWindowPresentationTests {
         let presenter = RecordingWindowPresenter(hasWindow: true)
         var scheduled: [@MainActor () -> Void] = []
         let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { scheduled.append($0) })
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
 
         #expect(!delegate.openExternalDocumentURLs([PDFTestFixture.searchableThreePages.url]))
         #expect(presenter.requests.isEmpty)
@@ -130,7 +130,7 @@ struct DocumentWindowPresentationTests {
         let presenter = RecordingWindowPresenter(hasWindow: false)
         var scheduled: [@MainActor () -> Void] = []
         let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { scheduled.append($0) })
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
 
         #expect(!delegate.openExternalDocumentURLs([PDFTestFixture.searchableThreePages.url]))
         delegate.register(documentStore: store)
@@ -167,7 +167,7 @@ struct DocumentWindowPresentationTests {
         let presenter = RecordingWindowPresenter(hasWindow: false)
         var scheduled: [@MainActor () -> Void] = []
         let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { scheduled.append($0) })
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         delegate.register(documentStore: store)
 
         #expect(!delegate.openExternalDocumentURLs([PDFTestFixture.invalidDocument.url]))
@@ -181,7 +181,7 @@ struct DocumentWindowPresentationTests {
     func nonPDFOpenDoesNotPresentWindow() throws {
         let presenter = RecordingWindowPresenter(hasWindow: true)
         let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { _ in })
-        delegate.register(documentStore: PDFDocumentStore())
+        delegate.register(documentStore: PDFDocumentStore(preferences: TestPreferences()))
 
         #expect(!delegate.openExternalDocumentURLs([try #require(URL(string: "https://example.com/a.pdf"))]))
         #expect(presenter.requests.isEmpty)
@@ -195,7 +195,7 @@ struct DocumentWindowPresentationTests {
         let presenter = RecordingWindowPresenter(hasWindow: false)
         var scheduled: [@MainActor () -> Void] = []
         let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { scheduled.append($0) })
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         delegate.register(documentStore: store)
         var opened = 0
         delegate.registerMainWindowOpener { opened += 1 }
@@ -231,7 +231,7 @@ struct DocumentWindowPresentationTests {
         let presenter = RecordingWindowPresenter(hasWindow: false)
         var scheduled: [@MainActor () -> Void] = []
         let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { scheduled.append($0) })
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         delegate.register(documentStore: store)
         var opened = 0
         delegate.registerMainWindowOpener { opened += 1 }

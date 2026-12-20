@@ -11,18 +11,15 @@ struct RecoveryTests {
     private final class Workspace {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("KlarfolioRecovery-\(UUID().uuidString)", isDirectory: true)
-        let suiteName = "at.ostheimer.klarfoliopdf.Recovery.\(UUID().uuidString)"
-        let preferences: UserDefaults
+        let preferences = TestPreferences()
         var recoveryRoot: URL { directory.appendingPathComponent("Recovery", isDirectory: true) }
 
         init() throws {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-            preferences = try #require(UserDefaults(suiteName: suiteName))
         }
 
         deinit {
             try? FileManager.default.removeItem(at: directory)
-            preferences.removePersistentDomain(forName: suiteName)
         }
 
         func copy(_ fixture: PDFTestFixture, as name: String = "Original.pdf") throws -> URL {

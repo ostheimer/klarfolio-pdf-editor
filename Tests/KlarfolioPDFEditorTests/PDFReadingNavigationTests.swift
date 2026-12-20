@@ -10,8 +10,7 @@ struct PDFReadingNavigationTests {
     @Test("Vorhandene PDF-Gliederungen bleiben verschachtelt und zeigen auf echte Dokumentseiten")
     @MainActor
     func existingOutlineRetainsHierarchyAndRealPageDestinations() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
 
         #expect(store.loadDocument(from: PDFTestFixture.outlinedFourPages.url))
@@ -29,8 +28,7 @@ struct PDFReadingNavigationTests {
     @Test("PDFs ohne Inhaltsverzeichnis erzeugen keine künstlichen Gliederungseinträge")
     @MainActor
     func documentWithoutOutlineHasNoSyntheticEntries() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
 
         #expect(store.loadDocument(from: PDFTestFixture.searchableThreePages.url))
@@ -43,8 +41,7 @@ struct PDFReadingNavigationTests {
         let temporaryDirectory = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
         let documentURL = try makeOutlineActionDocument(in: temporaryDirectory)
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
 
         #expect(store.loadDocument(from: documentURL))
@@ -69,8 +66,7 @@ struct PDFReadingNavigationTests {
     @Test("Gliederungsnavigation verändert weder PDF noch Bearbeitungsstatus")
     @MainActor
     func outlineNavigationNeverChangesTheDocument() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: PDFTestFixture.outlinedFourPages.url))
         let originalDocument = try #require(store.document)
@@ -95,8 +91,7 @@ struct PDFReadingNavigationTests {
     @Test("Lokale Seitenlesezeichen verändern weder PDF-Datei noch Dokumentzustand")
     @MainActor
     func pageBookmarksAreLocalAndNeverModifyThePDF() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let documentURL = PDFTestFixture.outlinedFourPages.url
         let originalData = try Data(contentsOf: documentURL)
         let store = PDFDocumentStore(preferences: preferences)
@@ -121,8 +116,7 @@ struct PDFReadingNavigationTests {
     @Test("Lesezeichen lassen Formularfelder und vorhandene Anmerkungen unverändert")
     @MainActor
     func bookmarksPreserveFormsAndAnnotations() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: PDFTestFixture.interactiveForm.url))
         let originalFields = store.formFields
@@ -141,8 +135,7 @@ struct PDFReadingNavigationTests {
     @Test("Lesezeichen werden nach Seiten sortiert und durch erneutes Setzen wieder entfernt")
     @MainActor
     func bookmarksStaySortedAndToggleWithoutDuplicates() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: PDFTestFixture.outlinedFourPages.url))
 
@@ -167,8 +160,7 @@ struct PDFReadingNavigationTests {
     @Test("Lesezeichen springen nur zu existierenden IDs und lassen sich einzeln löschen")
     @MainActor
     func bookmarksNavigateAndRemoveByIdentifier() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: PDFTestFixture.outlinedFourPages.url))
         store.goToPage(2)
@@ -193,8 +185,7 @@ struct PDFReadingNavigationTests {
     @Test("Leseposition und Seitenlesezeichen überstehen einen vollständigen Neustart")
     @MainActor
     func readingPositionAndBookmarksSurviveStoreRestart() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let firstStore = PDFDocumentStore(preferences: preferences)
         #expect(firstStore.loadDocument(from: PDFTestFixture.outlinedFourPages.url))
         firstStore.goToPage(2)
@@ -227,8 +218,7 @@ struct PDFReadingNavigationTests {
             into: temporaryDirectory,
             named: "Zweites.pdf"
         )
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
 
         #expect(store.loadDocument(from: firstURL))
@@ -265,8 +255,7 @@ struct PDFReadingNavigationTests {
         let dottedURL = URL(
             fileURLWithPath: temporaryDirectory.path + "/./" + documentURL.lastPathComponent
         )
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let firstStore = PDFDocumentStore(preferences: preferences)
 
         #expect(firstStore.loadDocument(from: dottedURL))
@@ -290,14 +279,13 @@ struct PDFReadingNavigationTests {
             into: temporaryDirectory,
             named: sensitiveFileName
         )
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: documentURL))
         store.goToPage(2)
         store.toggleBookmarkForCurrentPage()
 
-        let domain = try #require(preferences.persistentDomain(forName: suiteName))
+        let domain = preferences.storedValues
         let expectedHash = documentHash(for: documentURL)
         #expect(domain.keys.sorted() == [
             PDFDocumentStore.pageBookmarksDefaultsPrefix + expectedHash,
@@ -328,8 +316,7 @@ struct PDFReadingNavigationTests {
     @Test("Neue ungespeicherte Dokumente erzeugen weder dauerhafte Lesepositionen noch Lesezeichen")
     @MainActor
     func unsavedDocumentsNeverPersistReadingState() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
 
         #expect(store.createBlankDocument())
@@ -342,15 +329,14 @@ struct PDFReadingNavigationTests {
         #expect(store.pageBookmarks.isEmpty)
         #expect(!store.isCurrentPageBookmarked)
         #expect(store.isDirty)
-        let savedKeys = Set(preferences.persistentDomain(forName: suiteName)?.keys.map { $0 } ?? [])
+        let savedKeys = Set(preferences.storedValues.keys)
         #expect(savedKeys == [PDFDocumentStore.workspaceModeDefaultsKey])
     }
 
     @Test("Ungültige gespeicherte Lesepositionen werden auf vorhandene Seiten begrenzt")
     @MainActor
     func invalidStoredReadingPositionsAreClamped() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let documentURL = PDFTestFixture.outlinedFourPages.url
         let positionKey = PDFDocumentStore.readingPositionDefaultsPrefix + documentHash(for: documentURL)
         preferences.set(999, forKey: positionKey)
@@ -370,8 +356,7 @@ struct PDFReadingNavigationTests {
     @Test("Ungültige, doppelte und beschädigte gespeicherte Lesezeichen werden verworfen")
     @MainActor
     func invalidAndCorruptedBookmarksAreDiscardedSafely() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let documentURL = PDFTestFixture.outlinedFourPages.url
         let bookmarksKey = PDFDocumentStore.pageBookmarksDefaultsPrefix + documentHash(for: documentURL)
         let unsafeBookmarks = [
@@ -407,8 +392,7 @@ struct PDFReadingNavigationTests {
             into: temporaryDirectory,
             named: "Geändert.pdf"
         )
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let originalStore = PDFDocumentStore(preferences: preferences)
         #expect(originalStore.loadDocument(from: documentURL))
         originalStore.goToPage(3)
@@ -429,8 +413,7 @@ struct PDFReadingNavigationTests {
     @Test("Dokumentwechsel tauscht Gliederung, Lesezeichen und Leseposition vollständig aus")
     @MainActor
     func documentReplacementRefreshesAllReaderNavigationState() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: PDFTestFixture.outlinedFourPages.url))
         store.goToPage(2)
@@ -454,8 +437,7 @@ struct PDFReadingNavigationTests {
     @Test("Ungültige Dateien verändern bestehende Lesepositionen und Lesezeichen nicht")
     @MainActor
     func invalidReplacementPreservesExistingReaderNavigation() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: PDFTestFixture.outlinedFourPages.url))
         store.goToPage(2)
@@ -477,8 +459,7 @@ struct PDFReadingNavigationTests {
     @Test("Abgebrochene Dokumentwechsel behalten Lesezeichen und gespeicherte Zielpositionen")
     @MainActor
     func cancelledReplacementPreservesCurrentAndTargetReadingState() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let targetURL = PDFTestFixture.searchableThreePages.url
         let targetPositionKey = PDFDocumentStore.readingPositionDefaultsPrefix + documentHash(for: targetURL)
         preferences.set(2, forKey: targetPositionKey)
@@ -508,8 +489,7 @@ struct PDFReadingNavigationTests {
     @Test("PDFView-Seitenwechsel werden gespeichert und beim erneuten Anfügen wiederhergestellt")
     @MainActor
     func pdfViewNavigationSynchronizesAndPreservesRestoredPosition() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let documentURL = PDFTestFixture.outlinedFourPages.url
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: documentURL))
@@ -537,8 +517,7 @@ struct PDFReadingNavigationTests {
     @Test("Ein angehängtes PDFView stellt die Gliederungsseite nach mehrfachem Dokumentwechsel wieder her")
     @MainActor
     func attachedPDFViewRestoresOutlinePositionAcrossDocumentSwitches() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         let view = PDFView()
         store.attach(pdfView: view)
@@ -561,8 +540,7 @@ struct PDFReadingNavigationTests {
     @Test("Verspätete Seitenmeldungen ersetzter PDFViews überschreiben die Leseposition nicht")
     @MainActor
     func stalePDFViewCallbacksCannotOverwriteActiveReadingPosition() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let documentURL = PDFTestFixture.outlinedFourPages.url
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: documentURL))
@@ -586,8 +564,7 @@ struct PDFReadingNavigationTests {
     @Test("Gelöschte letzte Seiten entfernen ungültig gewordene lokale Lesezeichen")
     @MainActor
     func deletingBookmarkedLastPageRemovesOutOfBoundsBookmarks() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: PDFTestFixture.outlinedFourPages.url))
         store.setWorkspaceMode(.editing)
@@ -604,8 +581,7 @@ struct PDFReadingNavigationTests {
     @Test("Kapitelziele folgen verschobenen Dokumentseiten")
     @MainActor
     func outlineDestinationsFollowMovedDocumentPages() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: PDFTestFixture.outlinedFourPages.url))
         store.setWorkspaceMode(.editing)
@@ -623,8 +599,7 @@ struct PDFReadingNavigationTests {
     @Test("Kapitelziele bleiben nach eingefügten und gelöschten Seiten korrekt")
     @MainActor
     func outlineDestinationsFollowInsertedAndDeletedPages() throws {
-        let (suiteName, preferences) = try makePreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: PDFTestFixture.outlinedFourPages.url))
         store.setWorkspaceMode(.editing)
@@ -639,13 +614,6 @@ struct PDFReadingNavigationTests {
 
         #expect(store.documentOutline.map(\.pageIndex) == [0, 1, 3])
         #expect(store.documentOutline[1].children.first?.pageIndex == 2)
-    }
-
-    private func makePreferences() throws -> (String, UserDefaults) {
-        let suiteName = "at.ostheimer.klarfoliopdf.ReadingNavigationTests.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        preferences.removePersistentDomain(forName: suiteName)
-        return (suiteName, preferences)
     }
 
     private func makeTemporaryDirectory() throws -> URL {

@@ -9,7 +9,7 @@ struct PDFFormEditingTests {
     @Test("Vorhandene Textfelder und Checkboxen werden vollständig erkannt")
     @MainActor
     func existingSupportedFormFieldsAreDiscovered() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
 
         #expect(store.loadDocument(from: PDFTestFixture.interactiveForm.url))
         #expect(store.formFields.count == 2)
@@ -272,7 +272,7 @@ struct PDFFormEditingTests {
         #expect(store.saveDocument())
         #expect(!store.isDirty)
 
-        let reloaded = PDFDocumentStore()
+        let reloaded = PDFDocumentStore(preferences: TestPreferences())
         #expect(reloaded.loadDocument(from: writableURL))
         #expect(try formField(named: "KlarfolioName", in: reloaded).textValue == "Gespeicherter Wert – Größe 42")
         #expect(try formField(named: "KlarfolioConsent", in: reloaded).isChecked == false)
@@ -410,9 +410,7 @@ struct PDFFormEditingTests {
         mode: PDFWorkspaceMode = .reading,
         unsavedChangesDecisionProvider: ((PDFDocumentStore) -> PDFDocumentStore.UnsavedChangesDecision)? = nil
     ) throws -> PDFDocumentStore {
-        let suiteName = "KlarfolioPDFFormEditingTests-\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        preferences.removePersistentDomain(forName: suiteName)
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(
             preferences: preferences,
             unsavedChangesDecisionProvider: unsavedChangesDecisionProvider

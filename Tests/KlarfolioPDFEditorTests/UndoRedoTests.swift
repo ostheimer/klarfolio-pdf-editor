@@ -158,7 +158,7 @@ struct UndoRedoTests {
 
     @Test("Ein neues PDF bleibt ungespeichert und verliert seine erste Seite nicht")
     func newDocument() throws {
-        let blank = PDFDocumentStore()
+        let blank = PDFDocumentStore(preferences: TestPreferences())
         #expect(blank.createBlankDocument())
         blank.setWorkspaceMode(.editing)
         #expect(blank.undoName == nil)
@@ -167,7 +167,7 @@ struct UndoRedoTests {
         #expect(blank.pageCount == 1)
         #expect(blank.isDirty)
 
-        let empty = PDFDocumentStore()
+        let empty = PDFDocumentStore(preferences: TestPreferences())
         empty.setWorkspaceMode(.editing)
         empty.addBlankPage()
         #expect(empty.pageCount == 1)
@@ -718,8 +718,7 @@ struct UndoRedoTests {
     private final class Workspace {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("KlarfolioUndo-\(UUID().uuidString)", isDirectory: true)
-        let suiteName = "at.ostheimer.klarfoliopdf.Undo.\(UUID().uuidString)"
-        let preferences: UserDefaults
+        let preferences = TestPreferences()
         let store: PDFDocumentStore
         let view = PDFView(frame: NSRect(x: 0, y: 0, width: 800, height: 900))
         let file: URL
@@ -729,7 +728,6 @@ struct UndoRedoTests {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
             file = directory.appendingPathComponent("Start.pdf")
             image = directory.appendingPathComponent("Bild.png")
-            preferences = try #require(UserDefaults(suiteName: suiteName))
             store = PDFDocumentStore(
                 preferences: preferences,
                 unsavedChangesDecisionProvider: { _ in .discard },
@@ -764,7 +762,6 @@ struct UndoRedoTests {
 
         deinit {
             try? FileManager.default.removeItem(at: directory)
-            preferences.removePersistentDomain(forName: suiteName)
         }
 
         var hasBackup: Bool {

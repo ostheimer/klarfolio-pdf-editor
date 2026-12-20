@@ -99,6 +99,8 @@ swift test --parallel
 
 Die Suite umfasst Store-, Dokumentenschutz-, Reader-Navigations-, Formular-, Drag-and-drop- und Fixture-Regressionen. Synthetische, lizenzfreie Referenzdateien liegen unter `TestFixtures/`; ihre Herkunft und erwarteten Inhalte sind in `TestFixtures/README.md` dokumentiert. `fixture-form.pdf` enthält ein vorausgefülltes Textfeld, eine aktivierte Checkbox und eine vorhandene Notizanmerkung. `fixture-outline-4-pages.pdf` enthält vier Seiten mit verschachteltem PDF-Inhaltsverzeichnis. Tests prüfen unter anderem Outline-Zielseiten nach strukturellen Seitenänderungen, isolierte lokale Lesezeichen/Leseposition, verspätete Rückmeldungen ersetzter PDF-Ansichten, Feld-Erkennung, Bearbeitungsgrenzen, Dirty-State und tatsächliches Speichern/Wiederöffnen.
 
+Tests übergeben dem Store immer `TestPreferences()` (`Tests/KlarfolioPDFEditorTests/TestPreferences.swift`). Diese Einstellungen liegen nur im Arbeitsspeicher. `UserDefaults(suiteName:)` oder ein `PDFDocumentStore()` ohne `preferences:` würde bei jedem Lauf Daten in `~/Library/Preferences` hinterlassen (#47).
+
 Für einen tatsächlichen macOS-Oberflächentest mit Bedienungshilfen-Zugriff die zu prüfende App zunächst regulär schließen und danach ausführen:
 
 ```bash
