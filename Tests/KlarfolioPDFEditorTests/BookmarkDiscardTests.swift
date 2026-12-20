@@ -65,6 +65,11 @@ struct BookmarkDiscardTests {
         store.deleteCurrentPage()
     }
 
+    private static func addPageAtEnd(of store: PDFDocumentStore) {
+        store.goToPage(store.pageCount - 1)
+        store.addBlankPage()
+    }
+
     @Test("Fenster schließen und verwerfen")
     func closingTheWindow() throws {
         let workspace = try Workspace()
@@ -193,6 +198,68 @@ struct BookmarkDiscardTests {
         #expect(store.pageBookmarks.map(\.pageIndex) == [0, 2, 3])
     }
 
+    @Test("Ersatzseite mit Lesezeichen, zurückgenommen: kein Lesezeichen taucht ungefragt auf", arguments: [false, true])
+    func replacementPageTakenBack(toggledByHand: Bool) throws {
+        let workspace = try Workspace()
+        let store = workspace.openStore()
+        store.rotateCurrentPage(clockwise: true)
+        Self.delete(3, in: store)
+        Self.addPageAtEnd(of: store)
+        Self.toggle(3, in: store)
+        #expect(store.undoLastChange())
+        #expect(store.undoLastChange())
+        #expect(store.isDirty)
+        #expect(store.pageBookmarks.isEmpty)
+        if toggledByHand { Self.toggle(3, 3, in: store) }
+        #expect(store.confirmClosingDocumentWindow())
+        #expect(store.pageBookmarks.isEmpty)
+    }
+
+    @Test("Ersatzseite mit Lesezeichen verdrängt das der Datei nicht", arguments: [false, true])
+    func replacementPageBroughtBack(withRedo: Bool) throws {
+        let workspace = try Workspace()
+        let store = workspace.storeWithDeletedPage()
+        Self.addPageAtEnd(of: store)
+        Self.toggle(3, in: store)
+        if withRedo {
+            #expect(store.undoLastChange())
+            #expect(store.redoLastChange())
+        } else {
+            Self.delete(3, in: store)
+            #expect(store.undoLastChange())
+        }
+        Self.toggle(3, in: store)
+        #expect(store.pageBookmarks.map(\.pageIndex) == [0])
+        #expect(store.confirmClosingDocumentWindow())
+        #expect(store.pageBookmarks.map(\.pageIndex) == [0, 3])
+    }
+
+    @Test("Auf einer verrutschten Seite gesetzt: nach Verwerfen auf derselben Seite, nach Speichern an der neuen Stelle")
+    func bookmarkOnShiftedPage() throws {
+        let workspace = try Workspace()
+        for saving in [false, true] {
+            let store = workspace.openStore()
+            Self.delete(0, in: store)
+            Self.toggle(2, in: store)
+            if saving { #expect(store.saveDocument()) }
+            #expect(store.confirmClosingDocumentWindow())
+            #expect(store.pageBookmarks.map(\.pageIndex) == [saving ? 2 : 3])
+            if !saving { Self.toggle(3, in: store) }
+        }
+    }
+
+    @Test("Auf einer verrutschten Seite gesetzt, dann alles zurückgenommen: folgt seiner Seite")
+    func shiftedBookmarkAfterUndo() throws {
+        let workspace = try Workspace()
+        let store = workspace.openStore()
+        Self.delete(0, in: store)
+        Self.toggle(2, in: store)
+        #expect(store.undoLastChange())
+        #expect(!store.isDirty)
+        #expect(store.pageBookmarks.map(\.pageIndex) == [3])
+        #expect(workspace.bookmarksAfterRestart() == [3])
+    }
+
     @Test("Selbst gesetzte und entfernte Lesezeichen bleiben auch nach Verwerfen")
     func ownBookmarksSurvive() throws {
         let workspace = try Workspace()
@@ -209,6 +276,8 @@ struct BookmarkDiscardTests {
         // Ohne Aufräumen freigegeben, wie bei einem beendeten Prozess.
         do {
             let store = workspace.storeWithDeletedPage(recovery: RecoveryStore(rootDirectory: root))
+            // Die neue vierte Seite darf das Lesezeichen der gelöschten nicht erben.
+            Self.addPageAtEnd(of: store)
             #expect(store.backUpUnsavedChanges())
         }
 
@@ -219,7 +288,9 @@ struct BookmarkDiscardTests {
         #expect(store.offerRecovery { _ in restoring ? .restore : .discard })
         #expect(workspace.bookmarksAfterRestart() == [0, 3])
         guard restoring else { return }
-        #expect(store.pageCount == 3)
+        #expect(store.pageCount == 4)
+        // Auch eine Sicherung des wiederhergestellten Dokuments kennt sie noch.
+        #expect(store.backUpUnsavedChanges())
         #expect(store.saveDocument(as: workspace.url))
         #expect(store.pageBookmarks.map(\.pageIndex) == [0])
         #expect(workspace.bookmarksAfterRestart() == [0])
