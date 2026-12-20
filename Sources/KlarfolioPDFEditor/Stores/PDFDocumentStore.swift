@@ -64,6 +64,7 @@ final class PDFDocumentStore: ObservableObject {
             if !isDirty {
                 history.markSaved()
                 discardRecoveryBackup()
+                forgetHiddenBookmarks()
             }
         }
     }
@@ -71,6 +72,9 @@ final class PDFDocumentStore: ObservableObject {
     @Published var revision = 0
     @Published private(set) var documentOutline: [PDFOutlineItem] = []
     @Published private(set) var pageBookmarks: [PDFPageBookmark] = []
+    /// Bookmarks whose page is missing only through unsaved changes. They stay
+    /// stored until these are saved, because the file still has the page.
+    private var hiddenBookmarks: [PDFPageBookmark] = []
     @Published private(set) var formFields: [PDFFormField] = []
     @Published private(set) var selectedAnnotation: PDFAnnotation?
     @Published private(set) var selectedAnnotationPageIndex: Int?
@@ -384,7 +388,14 @@ final class PDFDocumentStore: ObservableObject {
             return false
         }
 
-        guard self.document === document, requirePermission(.save) else { return false }
+        guard self.document === document else { return false }
+        return saveDocument(as: url)
+    }
+
+    /// The part after the save panel.
+    @discardableResult
+    func saveDocument(as url: URL) -> Bool {
+        guard let document, requirePermission(.save) else { return false }
         guard replaceFile(at: url, with: document) else { return false }
         fileURL = url
         savedFileState = FileState(path: url.path)
@@ -1743,11 +1754,12 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     private func restorePageBookmarks(_ dropped: [PDFPageBookmark]) {
-        let restored = dropped.filter { bookmark in
-            (0..<pageCount).contains(bookmark.pageIndex)
-                && !pageBookmarks.contains { $0.pageIndex == bookmark.pageIndex || $0.id == bookmark.id }
+        let returning = dropped.filter { (0..<pageCount).contains($0.pageIndex) }
+        guard !returning.isEmpty else { return }
+        hiddenBookmarks.removeAll { hidden in returning.contains { $0.pageIndex == hidden.pageIndex } }
+        let restored = returning.filter { bookmark in
+            !pageBookmarks.contains { $0.pageIndex == bookmark.pageIndex || $0.id == bookmark.id }
         }
-        guard !restored.isEmpty else { return }
         pageBookmarks = (pageBookmarks + restored).sorted { $0.pageIndex < $1.pageIndex }
         persistPageBookmarks()
     }
@@ -1761,6 +1773,8 @@ final class PDFDocumentStore: ObservableObject {
         // The replaced document was saved or deliberately discarded before.
         discardRecoveryBackup()
         restoredFrom = nil
+        // Only in memory: after Discard the stored bookmarks fit the file.
+        hiddenBookmarks = []
         history.reset()
         self.document = document
         self.fileURL = url
@@ -1814,6 +1828,7 @@ final class PDFDocumentStore: ObservableObject {
               url.isFileURL,
               document.pageCount > 0 else {
             activeReadingDocumentIdentifier = nil
+            hiddenBookmarks = []
             pageBookmarks = []
             return
         }
@@ -1821,6 +1836,10 @@ final class PDFDocumentStore: ObservableObject {
         let normalizedPath = url.standardizedFileURL.resolvingSymlinksInPath().path
         let pathDigest = SHA256.hash(data: Data(normalizedPath.utf8))
         let identifier = pathDigest.map { String(format: "%02x", $0) }.joined()
+        // Saved under its own name, the file no longer has the missing pages.
+        // Under another name, the former file and its bookmarks stay as is.
+        if identifier == activeReadingDocumentIdentifier { forgetHiddenBookmarks() }
+        hiddenBookmarks = []
         activeReadingDocumentIdentifier = identifier
         pageBookmarks = restoredPageBookmarks(for: identifier, pageCount: document.pageCount)
     }
@@ -1890,17 +1909,28 @@ final class PDFDocumentStore: ObservableObject {
             return
         }
 
+        let hidden = hiddenBookmarks.filter { hidden in
+            !pageBookmarks.contains { $0.pageIndex == hidden.pageIndex }
+        }
+        let storedBookmarks = (pageBookmarks + hidden).sorted { $0.pageIndex < $1.pageIndex }
         let defaultsKey = Self.pageBookmarksDefaultsPrefix + identifier
-        guard !pageBookmarks.isEmpty else {
+        guard !storedBookmarks.isEmpty else {
             preferences.removeObject(forKey: defaultsKey)
             return
         }
 
-        guard let encodedBookmarks = try? JSONEncoder().encode(pageBookmarks) else {
+        guard let encodedBookmarks = try? JSONEncoder().encode(storedBookmarks) else {
             return
         }
 
         preferences.set(encodedBookmarks, forKey: defaultsKey)
+    }
+
+    /// The file now matches the document, so the missing pages are really gone.
+    private func forgetHiddenBookmarks() {
+        guard !hiddenBookmarks.isEmpty else { return }
+        hiddenBookmarks = []
+        persistPageBookmarks()
     }
 
     private func discardInvalidPageBookmarks() -> [PDFPageBookmark] {
@@ -1915,6 +1945,9 @@ final class PDFDocumentStore: ObservableObject {
 
         let dropped = pageBookmarks.filter { !validBookmarks.contains($0) }
         pageBookmarks = validBookmarks
+        hiddenBookmarks += dropped.filter { bookmark in
+            !hiddenBookmarks.contains { $0.pageIndex == bookmark.pageIndex }
+        }
         persistPageBookmarks()
         return dropped
     }
