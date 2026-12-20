@@ -61,6 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowPresentationRequestedAt: Date?
     private let windowPresentationRequestLifetime: TimeInterval = 5
     private let windowPresentationAttempts = 10
+    /// Set while a window requested by a Dock click has not appeared yet, so
+    /// a second click does not request another one.
+    private var reopenRequestedAt: Date?
     private var mainWindowOpener: (() -> Void)?
     private let schedulePresentation: (@escaping @MainActor () -> Void) -> Void
     private let scheduleRecoveryOffer: (@escaping @MainActor () -> Void) -> Void
@@ -98,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func register(documentStore: PDFDocumentStore) {
         self.documentStore = documentStore
+        reopenRequestedAt = nil
 
         if let pendingOpenURL {
             self.pendingOpenURL = nil
@@ -155,6 +159,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    /// Dock click, or `open` without a file. SwiftUI opens no window here,
+    /// because the window group takes no external events (issue #26). With a
+    /// window, macOS itself brings it to the front or back from the Dock.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !hasVisibleWindows, let windowPresenter, let mainWindowOpener,
+              !windowPresenter.hasDocumentWindow() else { return true }
+        if let reopenRequestedAt,
+           Date().timeIntervalSince(reopenRequestedAt) < windowPresentationRequestLifetime {
+            return false
+        }
+        // First, because the window can appear and register synchronously.
+        reopenRequestedAt = Date()
+        mainWindowOpener()
+        return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

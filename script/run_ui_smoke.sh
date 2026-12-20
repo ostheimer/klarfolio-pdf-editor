@@ -15,6 +15,7 @@ usage() {
     "  - read-only form protection and PDFKit persistence readback" \
     "  - Command-Z and Shift-Command-Z for pages, annotations, form fields, and typing" \
     "  - keeping personal bookmarks when deleted pages are discarded" \
+    "  - clicking the Dock icon without and with a document window" \
     "  - restoring unsaved changes after the running app was killed" \
     "  - resetting to reading mode after every successful open and app restart" \
     "" \
@@ -922,6 +923,73 @@ func restoreAfterKill(
     return application
 }
 
+/// Clicks the Dock icon of exactly this app bundle, like the user does.
+func clickDockIcon(of application: NSRunningApplication) throws {
+    let dock = try NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first.unwrap("the Dock")
+    let path = try application.bundleURL.unwrap("the app's location").resolvingSymlinksInPath().path
+    let icon = childElements(AXUIElementCreateApplication(dock.processIdentifier))
+        .flatMap { childElements($0) }
+        .first { (attribute($0, kAXURLAttribute) as? URL)?.resolvingSymlinksInPath().path == path }
+    try press(try icon.unwrap("the app's Dock icon"), description: "the Dock icon")
+}
+
+func reopenFromDock(documentAt documentURL: URL, in application: NSRunningApplication) throws {
+    func closeEveryWindow() throws {
+        while windowCount(of: application) > 0 {
+            let remaining = windowCount(of: application)
+            try pressCommandShortcut(keyCode: 13, description: "Command-W before the Dock click", in: application)
+            try awaitCondition("a clean window to close") { windowCount(of: application) < remaining }
+        }
+        pause(for: 0.5)
+    }
+    func expectOneWindow(after action: String) throws {
+        try awaitCondition("a document window after \(action)") {
+            windowCount(of: application) > 0 && element(named: "workspaceModeToggle", in: application) != nil
+        }
+        pause(for: 1) // A second window would follow shortly.
+        try check(windowCount(of: application) == 1, "\(action) opened \(windowCount(of: application)) windows")
+    }
+
+    try openFixture(documentURL)
+    try awaitCondition("the PDF before the Dock click") {
+        snapshot(for: application).contains { visibleText(of: $0).contains(documentURL.lastPathComponent) }
+    }
+    try closeEveryWindow()
+    try clickDockIcon(of: application)
+    try clickDockIcon(of: application)
+    try expectOneWindow(after: "two quick Dock clicks")
+    try check(snapshot(for: application).contains { visibleText(of: $0).contains(documentURL.lastPathComponent) },
+              "the new window does not show the open PDF")
+    try expectReadingMode(in: application)
+    print("PASS a Dock click without a window opens exactly one")
+
+    let window = try childElements(
+        AXUIElementCreateApplication(application.processIdentifier), attribute: kAXWindowsAttribute
+    ).first.unwrap("the document window")
+    func isMinimized() -> Bool { attribute(window, kAXMinimizedAttribute) as? Bool == true }
+    try check(AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success,
+              "the window cannot be minimized")
+    try awaitCondition("the window in the Dock") { isMinimized() }
+    pause(for: 1)
+    try clickDockIcon(of: application)
+    try awaitCondition("the minimized window to return") { !isMinimized() }
+    try expectOneWindow(after: "a Dock click with a minimized window")
+
+    let finder = try NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first.unwrap("the Finder")
+    _ = finder.activate(options: [])
+    try awaitCondition("another app in front") { !application.isActive }
+    try clickDockIcon(of: application)
+    try awaitCondition("the Dock click to bring the app to the front") { application.isActive }
+    try expectOneWindow(after: "a Dock click with a window")
+    print("PASS a Dock click with a window brings back that window and opens no other")
+
+    // Issue #26: a PDF from the Finder must still open only one window.
+    try closeEveryWindow()
+    try openFixture(documentURL)
+    try expectOneWindow(after: "opening a PDF without a window")
+    print("PASS a PDF opened without a window still gets exactly one")
+}
+
 /// Deletes the bookmarked last page and discards that on every way out. The
 /// file never changes, so the personal bookmark has to come back each time.
 func discardDeletedBookmarkedPage(
@@ -1596,6 +1664,8 @@ do {
     let bookmarkURL = temporaryDirectory.appendingPathComponent("Lesezeichen-UI-Smoke.pdf")
     try FileManager.default.copyItem(at: outlineFixtureURL, to: bookmarkURL)
     application = try discardDeletedBookmarkedPage(documentAt: bookmarkURL, from: application) { activeApplication = $0 }
+
+    try reopenFromDock(documentAt: bookmarkURL, in: application)
 
     let crashURL = temporaryDirectory.appendingPathComponent("Absturz-UI-Smoke.pdf")
     try FileManager.default.copyItem(at: fixtureURL, to: crashURL)

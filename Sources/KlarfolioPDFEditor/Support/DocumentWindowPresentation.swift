@@ -52,6 +52,9 @@ protocol DocumentWindowPresenting: AnyObject {
     /// if no window existed; a new one is then requested when allowed.
     @discardableResult
     func presentDocumentWindow(openingNewWindowIfNeeded: Bool) -> Bool
+
+    /// Also true for a window in the Dock or of a hidden app.
+    func hasDocumentWindow() -> Bool
 }
 
 /// AppKit implementation for the SwiftUI `WindowGroup` with id `main`.
@@ -68,11 +71,7 @@ final class AppKitDocumentWindowPresenter: DocumentWindowPresenting {
 
     @discardableResult
     func presentDocumentWindow(openingNewWindowIfNeeded: Bool) -> Bool {
-        // Hidden apps (Cmd-H) report their windows as invisible; unhide first
-        // so the existing window is found instead of opening a second one.
-        if NSApplication.shared.isHidden {
-            NSApplication.shared.unhide(nil)
-        }
+        unhideApplication()
         let window = mainDocumentWindow()
         let state = window.map {
             DocumentWindowState(
@@ -104,6 +103,19 @@ final class AppKitDocumentWindowPresenter: DocumentWindowPresenting {
             }
         }
         return window != nil
+    }
+
+    func hasDocumentWindow() -> Bool {
+        unhideApplication()
+        return mainDocumentWindow() != nil
+    }
+
+    /// Hidden apps (Cmd-H) report their windows as invisible; unhide first so
+    /// the existing window is found instead of opening a second one.
+    private func unhideApplication() {
+        if NSApplication.shared.isHidden {
+            NSApplication.shared.unhide(nil)
+        }
     }
 
     /// Zooming a window that is still coming back from the Dock has no effect,
