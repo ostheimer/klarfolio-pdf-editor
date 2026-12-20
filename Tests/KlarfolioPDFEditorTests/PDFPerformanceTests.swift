@@ -27,6 +27,9 @@ struct PDFPerformanceTests {
             store.setWorkspaceMode(.editing)
             store.addNoteAnnotation()
             #expect(store.isDirty)
+            try measure("600 Seiten automatisch sichern", limit: .seconds(5)) {
+                #expect(store.backUpUnsavedChanges())
+            }
             try measure("600 Seiten speichern", limit: .seconds(30)) {
                 #expect(store.saveDocument())
             }
@@ -63,6 +66,9 @@ struct PDFPerformanceTests {
                     }
                 }
             }
+            try measure("600 Felder automatisch sichern", limit: .seconds(5)) {
+                #expect(store.backUpUnsavedChanges())
+            }
             try measure("600 Felder speichern", limit: .seconds(30)) {
                 #expect(store.saveDocument())
             }
@@ -91,7 +97,10 @@ struct PDFPerformanceTests {
         let preferences = try #require(UserDefaults(suiteName: suiteName))
         defer { preferences.removePersistentDomain(forName: suiteName) }
 
-        let store = PDFDocumentStore(preferences: preferences)
+        let store = PDFDocumentStore(
+            preferences: preferences,
+            recovery: RecoveryStore(rootDirectory: directory.appendingPathComponent("Recovery"))
+        )
         // Mit angeschlossener Ansicht zählen auch Trefferhervorhebung und
         // Neuzeichnen mit; die übrige Oberfläche misst dieser Test nicht.
         let view = PDFView(frame: NSRect(x: 0, y: 0, width: 800, height: 900))

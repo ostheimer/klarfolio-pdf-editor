@@ -4,7 +4,7 @@ import SwiftUI
 @main
 struct KlarfolioPDFEditorApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var store = PDFDocumentStore()
+    @StateObject private var store = PDFDocumentStore(recovery: .standard())
 
     var body: some Scene {
         WindowGroup("Klarfolio PDF Editor", id: "main") {
@@ -43,6 +43,7 @@ struct KlarfolioPDFEditorApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private weak var documentStore: PDFDocumentStore?
     private var terminationWasApproved = false
+    private var didOfferRecovery = false
     private var pendingOpenURL: URL?
     private var activelyOpeningURL: URL?
     private var mostRecentExternalOpen: (url: URL, completedAt: Date)?
@@ -55,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let windowPresentationAttempts = 10
     private var mainWindowOpener: (() -> Void)?
     private let schedulePresentation: (@escaping @MainActor () -> Void) -> Void
+    private let scheduleRecoveryOffer: (@escaping @MainActor () -> Void) -> Void
 
     /// Used by `@NSApplicationDelegateAdaptor`, which instantiates the
     /// delegate through the Objective-C runtime.
@@ -73,10 +75,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 MainActor.assumeIsolated { work() }
             }
+        },
+        scheduleRecoveryOffer: @escaping (@escaping @MainActor () -> Void) -> Void = { work in
+            // Late enough for the window to be on screen behind the question.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                MainActor.assumeIsolated { work() }
+            }
         }
     ) {
         self.windowPresenter = windowPresenter
         self.schedulePresentation = schedulePresentation
+        self.scheduleRecoveryOffer = scheduleRecoveryOffer
         super.init()
     }
 
@@ -94,6 +103,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if Date().timeIntervalSince(requestedAt) < windowPresentationRequestLifetime {
                 presentWindowWhenItExists()
             }
+        }
+
+        offerRecoveryOnce()
+    }
+
+    /// Once per launch, after the window appeared and a PDF opened from the
+    /// Finder was loaded, so the question stands in front of both.
+    private func offerRecoveryOnce() {
+        guard !didOfferRecovery else { return }
+        didOfferRecovery = true
+        scheduleRecovery()
+    }
+
+    private func scheduleRecovery() {
+        scheduleRecoveryOffer { [weak self] in
+            guard let self, let documentStore = self.documentStore else { return }
+            // For example while a password is being asked for.
+            if !documentStore.offerRecovery() { self.scheduleRecovery() }
         }
     }
 
@@ -129,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         terminationWasApproved = true
+        documentStore?.discardRecoveryBackup()
         return .terminateNow
     }
 

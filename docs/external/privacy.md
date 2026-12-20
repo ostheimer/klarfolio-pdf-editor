@@ -18,6 +18,8 @@ Wenn du speicherst oder „Sichern unter“ verwendest, schreibt die App die PDF
 
 Für den Lesekomfort speichert die App zusätzlich die zuletzt angezeigte Seite und von dir angelegte persönliche Seiten-Lesezeichen in den lokalen macOS-App-Einstellungen. Diese Angaben werden pro Dokument unter einer gehashten Dokumentkennung geführt; lesbare Dateipfade und PDF-Inhalte werden nicht als Persistenzschlüssel gespeichert. Persönliche Lesezeichen verändern die PDF-Datei nicht. Leseposition und Lesezeichen verlassen nach dem aktuellen Funktionsumfang nicht deinen Mac und werden nicht mit einem Konto oder einer Cloud synchronisiert.
 
+Solange ein Dokument ungespeicherte Änderungen enthält, legt die App zum Schutz vor einem Absturz eine Sicherung davon in ihrem eigenen Bereich auf deinem Mac ab, zusammen mit Dateiname und Speicherort. Sie wird beim Speichern, beim Verwerfen und beim regulären Beenden gelöscht. Nach einem Absturz bleibt sie, bis du beim Start `Wiederherstellen` oder `Verwerfen` wählst. Sie verlässt deinen Mac nicht und ist von Time Machine ausgenommen. Passwortgeschützte und signierte PDFs werden nicht gesichert.
+
 Die aktuelle App-Version bietet keine Benutzerkonten, keine Cloud-Synchronisierung, keine Werbung, keine Analyse-/Telemetriedienste und kein eingebundenes Drittanbieter-SDK für Analyse oder Werbung. Sie fordert keine Kontakte, Standort-, Kamera-, Mikrofon- oder Fotomediathek-Berechtigung an. Diese Aussage gilt nur, solange der veröffentlichte Build dem hier dokumentierten Umfang entspricht.
 
 ## Lokale Dateien und Löschung

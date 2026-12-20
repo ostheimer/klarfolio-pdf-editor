@@ -13,6 +13,7 @@ usage() {
     "  - dirty-state visibility and protection for New, Close, and Quit" \
     "  - safely filling and saving a private copy of the PDF form fixture" \
     "  - read-only form protection and PDFKit persistence readback" \
+    "  - restoring unsaved changes after the running app was killed" \
     "  - resetting to reading mode after every successful open and app restart" \
     "" \
     "--require-ui fails when no graphical session or accessibility access exists." \
@@ -600,6 +601,100 @@ func discardByClosingAndExpectSavedState(
     )
 }
 
+func recoveryQuestionIsVisible(in application: NSRunningApplication) -> Bool {
+    ["recovery.restore", "recovery.discard", "recovery.later"].allSatisfy {
+        element(named: $0, in: application) != nil
+    }
+}
+
+/// A backup of an earlier aborted run, or a real one, is never discarded
+/// here: it is postponed, at every start again.
+func postponeRecovery(in application: NSRunningApplication) throws {
+    pause(for: 1) // The question follows shortly after the window.
+    guard recoveryQuestionIsVisible(in: application) else { return }
+    try pressElement(named: "recovery.later", in: application)
+    try awaitCondition("an unrelated backup to be postponed") {
+        !recoveryQuestionIsVisible(in: application)
+    }
+}
+
+func recoveryQuestionMentions(_ text: String, in application: NSRunningApplication) -> Bool {
+    recoveryQuestionIsVisible(in: application)
+        && snapshot(for: application).contains { visibleText(of: $0).contains("„\(text)“") }
+}
+
+/// Ends the real app like a crash, without any chance to clean up.
+func restoreAfterKill(
+    documentAt documentURL: URL,
+    from runningApplication: NSRunningApplication,
+    tracking: (NSRunningApplication?) -> Void
+) throws -> NSRunningApplication {
+    let original = try Data(contentsOf: documentURL)
+    try openFixture(documentURL)
+    try awaitCondition("the PDF for the crash test") {
+        snapshot(for: runningApplication).contains { visibleText(of: $0).contains(documentURL.lastPathComponent) }
+    }
+    try pressWorkspaceToggle(in: runningApplication)
+    try expectEditingMode(in: runningApplication)
+    try pressButton(titled: "Textfeld", in: runningApplication)
+    try awaitCondition("the edit before the crash") {
+        snapshot(for: runningApplication).contains { visibleText(of: $0) == "Ungespeichert" }
+    }
+    pause(for: 5) // The backup follows two seconds after the last change.
+    try check(kill(runningApplication.processIdentifier, SIGKILL) == 0, "the app could not be killed")
+    try awaitCondition("the killed app to disappear") { runningApplication.isTerminated }
+    tracking(nil)
+    try check(try Data(contentsOf: documentURL) == original, "the crash changed the original PDF")
+
+    var application = try launch()
+    tracking(application)
+    try awaitCondition("the question about unsaved changes after a crash") {
+        recoveryQuestionMentions(documentURL.lastPathComponent, in: application)
+    }
+    try check(
+        snapshot(for: application).contains {
+            visibleText(of: $0).contains(documentURL.lastPathComponent)
+                && visibleText(of: $0).contains("Das Original ist unverändert.")
+        },
+        "the recovery question does not name the document or the state of the original"
+    )
+    try pressElement(named: "recovery.later", in: application)
+    try awaitCondition("Later to close the question") { !recoveryQuestionIsVisible(in: application) }
+    try terminate(application)
+    tracking(nil)
+
+    application = try launch()
+    tracking(application)
+    try awaitCondition("the postponed question at the next start") {
+        recoveryQuestionMentions(documentURL.lastPathComponent, in: application)
+    }
+    try pressElement(named: "recovery.restore", in: application)
+    try awaitCondition("the restored unsaved document") {
+        element(named: "documentEditedIndicator", in: application) != nil
+            && snapshot(for: application).contains { visibleText(of: $0).contains(documentURL.lastPathComponent) }
+    }
+    try expectReadingMode(in: application)
+    try check(try Data(contentsOf: documentURL) == original, "restoring changed the original PDF")
+
+    try pressCommandShortcut(keyCode: 12, description: "Command-Q on restored changes", in: application)
+    try expectUnsavedChangesAlert(in: application)
+    try pressSafetyAction("documentSafety.discard", in: application)
+    try awaitCondition("the app to quit after Discard") { application.isTerminated }
+    tracking(nil)
+
+    application = try launch()
+    tracking(application)
+    try expectReadingMode(in: application)
+    pause(for: 2)
+    try check(
+        !recoveryQuestionMentions(documentURL.lastPathComponent, in: application),
+        "discarded changes were offered again"
+    )
+    try postponeRecovery(in: application)
+    try check(try Data(contentsOf: documentURL) == original, "discarding changed the original PDF")
+    return application
+}
+
 guard CGSessionCopyCurrentDictionary() != nil else {
     unavailable("no graphical macOS login session")
 }
@@ -663,6 +758,7 @@ do {
     try awaitCondition("the workspace-mode toolbar button") {
         element(named: "workspaceModeToggle", in: application) != nil
     }
+    try postponeRecovery(in: application)
     try expectReadingMode(in: application)
     print("PASS a fresh app launch starts in reading mode")
 
@@ -1051,6 +1147,7 @@ do {
 
     application = try launch()
     activeApplication = application
+    try postponeRecovery(in: application)
     try expectReadingMode(in: application)
     print("PASS a clean restart resets an earlier editing session to reading mode")
 
@@ -1178,6 +1275,11 @@ do {
                   "versioned protection fixture changed")
     }
     print("PASS all protected and unsigned-control source fixtures remain byte-identical")
+
+    let crashURL = temporaryDirectory.appendingPathComponent("Absturz-UI-Smoke.pdf")
+    try FileManager.default.copyItem(at: fixtureURL, to: crashURL)
+    application = try restoreAfterKill(documentAt: crashURL, from: application) { activeApplication = $0 }
+    print("PASS a killed app offers the unsaved changes, restores them and keeps the original byte-identical")
 
     try terminate(application)
     activeApplication = nil

@@ -42,7 +42,7 @@ Bei jedem Start und nach jedem erfolgreichen Öffnen einer vorhandenen PDF ist d
 - Dabei kommt das Klarfolio-Fenster groß in den Vordergrund, auch wenn die App im Hintergrund lief oder das Fenster minimiert oder geschlossen war.
 - Eine einzelne PDF kann in beiden Modi direkt aus dem Finder auf die Dokumentansicht gezogen werden; nach erfolgreichem Öffnen erscheint auch sie im Lesemodus.
 - `Neues PDF` erstellt bewusst ein leeres Dokument mit einer Standardseite und darf direkt die Bearbeitungsoberfläche öffnen.
-- `Speichern` schreibt Änderungen in die aktuelle Datei.
+- `Speichern` schreibt Änderungen in die aktuelle Datei. Das Original wird erst ersetzt, wenn die neue Fassung vollständig geschrieben und lesbar ist; schlägt das fehl, bleibt es unverändert.
 - `Sichern unter` speichert das Dokument an einem neuen Ort.
 
 Ungespeicherte Änderungen werden im Bearbeitungsmodus unten in der Statusleiste und in beiden Modi über die native macOS-Fensterkennzeichnung angezeigt. `Öffnen` bleibt auch im Lesemodus direkt erreichbar; weitere Dateiaktionen sind zusätzlich über das macOS-Menü verfügbar. Wird ein Dateidialog oder eine Sicherheitsabfrage abgebrochen beziehungsweise eine ungültige PDF abgewiesen, bleiben das bisherige Dokument und der bisherige Lese- oder Bearbeitungsmodus unverändert.
@@ -56,6 +56,16 @@ Wenn das aktuelle Dokument noch nicht gesicherte Änderungen enthält, fragt Kla
 - `Abbrechen` erhält das aktuelle Dokument einschließlich Arbeitsmodus unverändert und bricht die gewünschte Aktion ab.
 
 Bei einem neuen Dokument ohne Dateinamen öffnet `Speichern` zunächst `Sichern unter`. Wird dieser Dialog abgebrochen oder schlägt das Schreiben fehl, bleiben Dokument und Fenster geöffnet.
+
+### Nach einem Absturz
+
+Klarfolio sichert ungespeicherte Änderungen laufend auf deinem Mac; deine Datei bleibt dabei unberührt. Wurde die App unerwartet beendet, fragt sie beim nächsten Start, ob du die Änderungen wiederherstellen willst:
+
+- `Wiederherstellen` öffnet das Dokument mit deinen Änderungen. Beim Speichern wählst du den Ort; vorgeschlagen ist das Original. Wurde das Original inzwischen geändert, weist Klarfolio darauf hin und schlägt einen neuen Namen vor.
+- `Verwerfen` löscht die Sicherung. Das Original bleibt, wie es zuletzt gespeichert war.
+- `Später` ändert nichts. Klarfolio fragt beim nächsten Start noch einmal.
+
+Gesichert wird wenige Sekunden nach einer Änderung. Was du unmittelbar vor dem Absturz geändert hast, kann deshalb fehlen. Passwortgeschützte und signierte PDFs werden nicht gesichert.
 
 ## Lesen und Navigieren
 
