@@ -29,6 +29,10 @@ struct RecoveryInfo: Codable, Equatable {
     var savedAt: Date
     var pageCount: Int
     var currentPageIndex: Int
+    /// The personal bookmarks of the unsaved document and those of the
+    /// original at that time. Missing in backups of older versions.
+    var bookmarks: [PDFPageBookmark]? = nil
+    var originalBookmarks: [PDFPageBookmark]? = nil
 
     enum Original: Equatable {
         case none, unchanged, changed, missing, unknown

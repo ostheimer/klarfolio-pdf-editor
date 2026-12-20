@@ -10,3 +10,9 @@ struct PDFPageBookmark: Identifiable, Codable, Equatable {
     let pageIndex: Int
     let title: String
 }
+
+extension PDFPageBookmark {
+    init(pageIndex: Int) {
+        self.init(id: "page-\(pageIndex)", pageIndex: pageIndex, title: "Seite \(pageIndex + 1)")
+    }
+}

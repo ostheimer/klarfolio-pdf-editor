@@ -14,6 +14,7 @@ usage() {
     "  - safely filling and saving a private copy of the PDF form fixture" \
     "  - read-only form protection and PDFKit persistence readback" \
     "  - Command-Z and Shift-Command-Z for pages, annotations, form fields, and typing" \
+    "  - keeping personal bookmarks when deleted pages are discarded" \
     "  - restoring unsaved changes after the running app was killed" \
     "  - resetting to reading mode after every successful open and app restart" \
     "" \
@@ -921,6 +922,90 @@ func restoreAfterKill(
     return application
 }
 
+/// Deletes the bookmarked last page and discards that on every way out. The
+/// file never changes, so the personal bookmark has to come back each time.
+func discardDeletedBookmarkedPage(
+    documentAt documentURL: URL,
+    from runningApplication: NSRunningApplication,
+    tracking: (NSRunningApplication?) -> Void
+) throws -> NSRunningApplication {
+    var application = runningApplication
+    let original = try Data(contentsOf: documentURL)
+
+    func awaitDocument() throws {
+        try awaitCondition("the PDF with the bookmark") {
+            snapshot(for: application).contains { visibleText(of: $0).contains(documentURL.lastPathComponent) }
+        }
+        try expectReadingMode(in: application)
+    }
+    func expectBookmark(after way: String) throws {
+        try openReaderNavigationPanel(in: application)
+        do {
+            try awaitCondition("the bookmark", timeout: 5) {
+                element(named: "readerBookmark.page.3", in: application) != nil
+            }
+        } catch {
+            throw SmokeFailure(description: "the bookmark is lost after Discard by \(way)")
+        }
+        try check(try Data(contentsOf: documentURL) == original, "Discard by \(way) changed the PDF")
+        print("PASS Discard by \(way) keeps the bookmark of the deleted page")
+    }
+    func deleteBookmarkedPage() throws {
+        try openReaderNavigationPanel(in: application)
+        try pressElement(named: "readerOutline.page.3", in: application)
+        try expectReaderPage(4, of: 4, in: application)
+        try pressWorkspaceToggle(in: application)
+        try expectEditingMode(in: application)
+        try pressButton(titled: "Aktuelle Seite löschen", in: application)
+        try expectSaveState("Ungespeichert", in: application)
+    }
+    func discard() throws {
+        try expectUnsavedChangesAlert(in: application)
+        try pressSafetyAction("documentSafety.discard", in: application)
+    }
+
+    try openFixture(documentURL)
+    try awaitDocument()
+    try openReaderNavigationPanel(in: application)
+    try pressElement(named: "readerOutline.page.3", in: application)
+    try expectReaderPage(4, of: 4, in: application)
+    try pressElement(named: "readerAddBookmark", in: application)
+    try awaitCondition("the new bookmark") { element(named: "readerBookmark.page.3", in: application) != nil }
+
+    try deleteBookmarkedPage()
+    pause(for: 0.6) // external-open deduplication interval
+    try openFixture(fixtureURL)
+    try discard()
+    try awaitCondition("the other PDF") {
+        snapshot(for: application).contains { visibleText(of: $0).contains(fixtureURL.lastPathComponent) }
+    }
+    try openFixture(documentURL)
+    try awaitDocument()
+    try expectBookmark(after: "opening another PDF")
+
+    try deleteBookmarkedPage()
+    try pressCommandShortcut(keyCode: 13, description: "Command-W after deleting a page", in: application)
+    try discard()
+    try awaitCondition("the window to close") { windowCount(of: application) == 0 }
+    pause(for: 0.6)
+    try openFixture(documentURL)
+    try awaitDocument()
+    try expectBookmark(after: "closing the window")
+
+    try deleteBookmarkedPage()
+    try pressCommandShortcut(keyCode: 12, description: "Command-Q after deleting a page", in: application)
+    try discard()
+    try awaitCondition("the app to quit after Discard") { application.isTerminated }
+    tracking(nil)
+    application = try launch()
+    tracking(application)
+    try postponeRecovery(in: application)
+    try openFixture(documentURL)
+    try awaitDocument()
+    try expectBookmark(after: "quitting")
+    return application
+}
+
 guard CGSessionCopyCurrentDictionary() != nil else {
     unavailable("no graphical macOS login session")
 }
@@ -1507,6 +1592,10 @@ do {
                   "versioned protection fixture changed")
     }
     print("PASS all protected and unsigned-control source fixtures remain byte-identical")
+
+    let bookmarkURL = temporaryDirectory.appendingPathComponent("Lesezeichen-UI-Smoke.pdf")
+    try FileManager.default.copyItem(at: outlineFixtureURL, to: bookmarkURL)
+    application = try discardDeletedBookmarkedPage(documentAt: bookmarkURL, from: application) { activeApplication = $0 }
 
     let crashURL = temporaryDirectory.appendingPathComponent("Absturz-UI-Smoke.pdf")
     try FileManager.default.copyItem(at: fixtureURL, to: crashURL)
