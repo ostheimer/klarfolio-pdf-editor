@@ -33,6 +33,7 @@ final class PDFDocumentStore: ObservableObject {
     private var activeReadingDocumentIdentifier: String?
     private var isRestoringReadingState = false
     private var history = PDFChangeHistory()
+    private var isReplayingTyping = false
 
     @Published private(set) var workspaceMode: PDFWorkspaceMode {
         didSet {
@@ -1527,7 +1528,7 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     var redoName: String? {
-        history.redoStack.last.flatMap { canPerform($0.edit.operation) ? $0.name : nil }
+        history.nextRedo.flatMap { canPerform($0.edit.operation) ? $0.name : nil }
     }
 
     @discardableResult
@@ -1545,6 +1546,7 @@ final class PDFDocumentStore: ObservableObject {
 
     @discardableResult
     func redoLastChange() -> Bool {
+        history.separateUndoneTyping()
         guard let change = history.redoStack.last, requirePermission(change.edit.operation),
               checkStillFits(change.edit, undoing: false) else { return false }
         UndoMenuModel.forgetTyping()
@@ -1556,6 +1558,14 @@ final class PDFDocumentStore: ObservableObject {
         return true
     }
 
+    /// Runs the undo or redo of a text field, whose changes to form fields
+    /// arrive here like typing.
+    func replayTyping(_ replay: () -> Void) {
+        isReplayingTyping = true
+        defer { isReplayingTyping = false }
+        replay()
+    }
+
     private func finishStep(_ change: PDFChangeHistory.Change, undoing: Bool) {
         markChanged("", refreshDocumentOutline: change.edit.changesPageOrder)
         let target = pageIndex(toShowAfter: change, undoing: undoing)
@@ -1564,7 +1574,8 @@ final class PDFDocumentStore: ObservableObject {
 
     /// Call after the change and before `markChanged`.
     private func record(_ edit: PDFEdit, name: String, merging: Bool = false) {
-        let withoutEffect = history.record(edit, name: name, pageIndexBefore: currentPageIndex, merging: merging)
+        let withoutEffect = history.record(edit, name: name, pageIndexBefore: currentPageIndex, merging: merging,
+                                           replayingTyping: isReplayingTyping)
         // Also puts the modification dates back.
         if let withoutEffect { apply(withoutEffect, undoing: true) }
         // Typing in a form field keeps its own undo while it goes on.

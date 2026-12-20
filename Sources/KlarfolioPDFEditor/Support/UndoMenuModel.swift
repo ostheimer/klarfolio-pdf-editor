@@ -41,10 +41,13 @@ final class UndoMenuModel: ObservableObject {
 
     /// Looks again instead of trusting the last shown state.
     func perform(_ direction: Direction) {
+        Self.discardOwnText()
         if let typing = Self.typingUndoManager, Self.can(direction, typing) {
-            switch direction {
-            case .undo: typing.undo()
-            case .redo: typing.redo()
+            store.replayTyping {
+                switch direction {
+                case .undo: typing.undo()
+                case .redo: typing.redo()
+                }
             }
         } else if documentAcceptsCommands {
             switch direction {
@@ -56,9 +59,7 @@ final class UndoMenuModel: ObservableObject {
     }
 
     func refresh() {
-        // When undo changes the text of the field with the focus, AppKit notes
-        // that as if it had been typed, shortly after the change itself.
-        if Self.typingForgotten != nil { Self.typingUndoManager?.removeAllActions() }
+        Self.discardOwnText()
         let newUndo = item(.undo), newRedo = item(.redo)
         if newUndo != undo { undo = newUndo }
         if newRedo != redo { redo = newRedo }
@@ -99,6 +100,12 @@ final class UndoMenuModel: ObservableObject {
         typingUndoManager?.removeAllActions()
     }
 
+    /// When undo changes the text of the field with the focus, AppKit notes
+    /// that as if it had been typed, shortly after the change itself.
+    private static func discardOwnText() {
+        if typingForgotten != nil { typingUndoManager?.removeAllActions() }
+    }
+
     private static func textDidChange() {
         guard let forgotten = typingForgotten else { return }
         // Dictation and the emoji picker send no key event. The app's own
@@ -108,6 +115,9 @@ final class UndoMenuModel: ObservableObject {
             if isLater { typingForgotten = nil }
             return
         }
+        // A quick second ⌘Z can come before the text of the first one.
+        if event.type == .keyDown, event.modifierFlags.contains(.command),
+           event.charactersIgnoringModifiers?.lowercased() == "z" { return }
         let isInput = [.keyDown, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp]
             .contains(event.type)
         if isInput, event.timestamp != forgotten.during { typingForgotten = nil }
