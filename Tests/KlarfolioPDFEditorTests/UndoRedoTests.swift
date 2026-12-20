@@ -380,7 +380,99 @@ struct UndoRedoTests {
         #expect(try images() == before)
     }
 
+    enum FormPageChange: CaseIterable { case edit, editNote, delete, deleteTarget }
+
+    /// PDFKit trägt ein entferntes und wieder eingefügtes Textfeld nicht mehr
+    /// ins Formular ein; auf der Seite sieht man davon nichts.
+    @Test("Formularfelder bleiben im Formular, wenn Anmerkungen davor geändert werden", arguments: FormPageChange.allCases)
+    func formStaysComplete(_ change: FormPageChange) throws {
+        let workspace = try Workspace()
+        let store = workspace.store
+        try Self.formBehindAnnotations.write(to: workspace.file)
+        #expect(store.loadDocument(from: workspace.file))
+        store.setWorkspaceMode(.editing)
+        let names = ["Name", "Ort", "Zusage"]
+        #expect(try Self.formFieldNames(in: workspace.file) == names)
+        let original = try workspace.written().sorted()
+
+        func perform() throws {
+            switch change {
+            case .edit, .editNote, .delete:
+                let (annotation, page) = try workspace.annotation(change == .editNote ? .text : .highlight)
+                store.selectAnnotation(annotation, on: page)
+                store.selectedAnnotationText = "Geändert"
+                change == .delete ? store.removeSelectedAnnotation() : store.applySelectedAnnotationEdits()
+            case .deleteTarget:
+                store.goToPage(1)
+                store.deleteCurrentPage()
+            }
+        }
+        try perform()
+        let changed = try workspace.written()
+        #expect(changed.sorted() != original)
+        if change == .editNote {
+            // Auch das zugehörige Popup zeigt den neuen Text.
+            #expect(!changed.contains { $0.contains("Notiztext") })
+        }
+        #expect(store.saveDocument())
+        #expect(try Self.formFieldNames(in: workspace.file) == names)
+        #expect(store.undoLastChange())
+        #expect(try workspace.written().sorted() == original)
+        #expect(store.saveDocument())
+        #expect(try Self.formFieldNames(in: workspace.file) == names)
+        #expect(store.redoLastChange())
+        // Die Reihenfolge gegenüber den Formularfeldern darf sich ändern.
+        #expect(try workspace.written().sorted() == changed.sorted())
+        #expect(store.saveDocument())
+        #expect(try Self.formFieldNames(in: workspace.file) == names)
+    }
+
     // MARK: - Hilfen
+
+    /// Zwei Seiten; auf der ersten stehen Markierung, Notiz und Link in der
+    /// Liste vor den Formularfeldern.
+    private static var formBehindAnnotations: Data {
+        let objects = [
+            "<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[5 0 R 6 0 R 7 0 R]/DA(/Helv 12 Tf 0 g)/DR<</Font<</Helv 12 0 R>>>>>>>>",
+            "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Annots[8 0 R 9 0 R 10 0 R 11 0 R 5 0 R 6 0 R 7 0 R]>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]>>",
+            "<</Type/Annot/Subtype/Widget/FT/Tx/T(Name)/V(Alt)/DA(/Helv 12 Tf 0 g)/Rect[50 100 250 120]/F 4/P 3 0 R>>",
+            "<</Type/Annot/Subtype/Widget/FT/Tx/T(Ort)/DA(/Helv 12 Tf 0 g)/Rect[50 200 250 220]/F 4/P 3 0 R>>",
+            "<</Type/Annot/Subtype/Widget/FT/Btn/T(Zusage)/V/Off/AS/Off/Rect[50 150 70 170]/F 4/P 3 0 R/AP<</N<</Ja 13 0 R/Off 13 0 R>>>>>>",
+            "<</Type/Annot/Subtype/Highlight/Rect[50 690 300 750]/QuadPoints[50 750 300 750 50 690 300 690]/C[1 1 0]/Contents(Marke)/F 4/P 3 0 R>>",
+            "<</Type/Annot/Subtype/Text/Rect[400 700 424 724]/Contents(Notiztext)/C[1 1 0]/Popup 10 0 R/F 4/P 3 0 R>>",
+            "<</Type/Annot/Subtype/Popup/Rect[430 650 580 720]/Parent 9 0 R>>",
+            "<</Type/Annot/Subtype/Link/Rect[50 50 100 70]/Border[0 0 0]/Dest[4 0 R/XYZ 0 800 0]/P 3 0 R>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+            "<</Type/XObject/Subtype/Form/BBox[0 0 20 20]/Length 0>>stream\n\nendstream",
+        ]
+        var pdf = "%PDF-1.7\n"
+        var offsets: [Int] = []
+        for (index, object) in objects.enumerated() {
+            offsets.append(pdf.utf8.count)
+            pdf += "\(index + 1) 0 obj\n\(object)\nendobj\n"
+        }
+        let start = pdf.utf8.count
+        pdf += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n"
+        pdf += offsets.map { String(format: "%010d 00000 n \n", $0) }.joined()
+        pdf += "trailer<</Size \(objects.count + 1)/Root 1 0 R>>\nstartxref\n\(start)\n%%EOF"
+        return Data(pdf.utf8)
+    }
+
+    /// Das Formularverzeichnis der Datei, gelesen ohne PDFKit.
+    private static func formFieldNames(in url: URL) throws -> [String] {
+        let document = try #require(CGPDFDocument(url as CFURL))
+        var form: CGPDFDictionaryRef?, fields: CGPDFArrayRef?
+        guard let catalog = document.catalog, CGPDFDictionaryGetDictionary(catalog, "AcroForm", &form), let form,
+              CGPDFDictionaryGetArray(form, "Fields", &fields), let fields else { return [] }
+        return (0..<CGPDFArrayGetCount(fields)).compactMap { index in
+            var field: CGPDFDictionaryRef?, name: CGPDFStringRef?
+            guard CGPDFArrayGetDictionary(fields, index, &field), let field,
+                  CGPDFDictionaryGetString(field, "T", &name), let name else { return nil }
+            return CGPDFStringCopyTextString(name) as String?
+        }.sorted()
+    }
 
     private func perform(_ action: Action, in workspace: Workspace) throws {
         let store = workspace.store

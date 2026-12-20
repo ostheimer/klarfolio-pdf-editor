@@ -19,7 +19,7 @@ final class UndoMenuModel: ObservableObject {
     private var subscriptions: Set<AnyCancellable> = []
     /// Set from a change to the PDF until the user types again. The event in
     /// progress at that time tells the two apart.
-    private static var typingForgottenDuring: TimeInterval?
+    private static var typingForgotten: (during: TimeInterval, at: TimeInterval)?
 
     init(store: PDFDocumentStore) {
         self.store = store
@@ -58,7 +58,7 @@ final class UndoMenuModel: ObservableObject {
     func refresh() {
         // When undo changes the text of the field with the focus, AppKit notes
         // that as if it had been typed, shortly after the change itself.
-        if Self.typingForgottenDuring != nil { Self.typingUndoManager?.removeAllActions() }
+        if Self.typingForgotten != nil { Self.typingUndoManager?.removeAllActions() }
         let newUndo = item(.undo), newRedo = item(.redo)
         if newUndo != undo { undo = newUndo }
         if newRedo != redo { redo = newRedo }
@@ -95,14 +95,21 @@ final class UndoMenuModel: ObservableObject {
     /// After any other change to the PDF, ⌘Z must first take back that change
     /// and not older typing in a field that still has the focus.
     static func forgetTyping() {
-        typingForgottenDuring = NSApp?.currentEvent?.timestamp ?? 0
+        typingForgotten = (NSApp?.currentEvent?.timestamp ?? 0, ProcessInfo.processInfo.systemUptime)
         typingUndoManager?.removeAllActions()
     }
 
     private static func textDidChange() {
-        guard let forgottenDuring = typingForgottenDuring, let event = NSApp?.currentEvent else { return }
+        guard let forgotten = typingForgotten else { return }
+        // Dictation and the emoji picker send no key event. The app's own
+        // text arrives at once.
+        let isLater = ProcessInfo.processInfo.systemUptime - forgotten.at > 1
+        guard !isLater, let event = NSApp?.currentEvent else {
+            if isLater { typingForgotten = nil }
+            return
+        }
         let isInput = [.keyDown, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp]
             .contains(event.type)
-        if isInput, event.timestamp != forgottenDuring { typingForgottenDuring = nil }
+        if isInput, event.timestamp != forgotten.during { typingForgotten = nil }
     }
 }

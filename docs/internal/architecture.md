@@ -83,6 +83,8 @@ Das Run-Skript baut das SwiftPM-Executable, legt ein lokales `.app`-Bundle unter
 
 Gemessen am 20.12.2026 auf macOS 26.7.3 (Debug-Build, `PDFPerformanceTests`): 600 Seiten, 100 gemischte Schritte zurück in rund 0,4 s und wieder vor in rund 0,5 s, etwa 5 MB mehr Speicher; 300 Formularfelder zurück in rund 1,4 s.
 
+Formularfelder werden beim Wiederherstellen einer Anmerkungsliste nie entfernt und neu eingefügt: PDFKit trägt ein Textfeld danach beim Speichern nicht mehr in `/AcroForm /Fields` ein. Eine geänderte oder zurückgeholte Anmerkung kann deshalb in der Reihenfolge hinter die Formularfelder der Seite rücken und liegt bei einer Überlappung darüber.
+
 In einer offenen Ansicht umrandet PDFKit eine entfernte und wieder eingefügte Notiz hauchdünn. Die gespeicherte Datei ist davon nicht betroffen.
 
 ### Geschützte PDFs (#22)

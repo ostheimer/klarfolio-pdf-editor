@@ -1275,6 +1275,11 @@ final class PDFDocumentStore: ObservableObject {
         let before = page.annotations
         var after = before
         after[index] = annotation
+        // The copy brings its own popup, which shows the new text.
+        if let popup = original.popup, let newPopup = annotation.popup,
+           let popupIndex = before.firstIndex(where: { $0 === popup }) {
+            after[popupIndex] = newPopup
+        }
         setAnnotations(after, on: page)
         selectedAnnotation = annotation
         record(.annotations([PDFAnnotationListChange(page: page, before: before, after: after)]),
@@ -1562,7 +1567,8 @@ final class PDFDocumentStore: ObservableObject {
         let withoutEffect = history.record(edit, name: name, pageIndexBefore: currentPageIndex, merging: merging)
         // Also puts the modification dates back.
         if let withoutEffect { apply(withoutEffect, undoing: true) }
-        if case .formValues = edit { return }
+        // Typing in a form field keeps its own undo while it goes on.
+        if merging, case .formValues = edit { return }
         UndoMenuModel.forgetTyping()
     }
 
@@ -1686,9 +1692,12 @@ final class PDFDocumentStore: ObservableObject {
         }
     }
 
-    /// Makes `annotations` the exact list of the page, in this order.
+    /// Gives the page these annotations in this order. Form fields stay where
+    /// they are: PDFKit leaves a text field that was removed and added again
+    /// out of the form when saving. They can therefore move below others.
     private func setAnnotations(_ annotations: [PDFAnnotation], on page: PDFPage) {
-        let current = page.annotations
+        let annotations = annotations.filter { !$0.hasSubtype(.widget) }
+        let current = page.annotations.filter { !$0.hasSubtype(.widget) }
         let unchanged = zip(current, annotations).prefix { $0 === $1 }.count
         for annotation in current.dropFirst(unchanged).reversed() { page.removeAnnotation(annotation) }
         for annotation in annotations.dropFirst(unchanged) {

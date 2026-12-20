@@ -782,6 +782,21 @@ func verifyUndoAndRedo(pagesAt pagesURL: URL, formAt formURL: URL, in applicatio
     try expectUndoMenu(undo: "Texteingabe", redo: nil, in: application)
     try pressUndo(in: application)
     try expectSaveState("Gespeichert", in: application)
+
+    // Typing, then a checkbox while the text field keeps the focus: the
+    // checkbox is the latest change.
+    try typeText("Y", in: application)
+    try expectUndoMenu(undo: "Texteingabe", redo: nil, in: application)
+    let typedBefore = try formTextValue(in: application)
+    let checkboxBefore = try formCheckboxValue(in: application)
+    try pressElement(named: "formCheckbox.KlarfolioConsent", in: application)
+    try expectUndoMenu(undo: "Checkbox ändern", redo: nil, in: application)
+    try pressUndo(in: application)
+    try expectUndoMenu(undo: "Formularfeld ausfüllen", redo: "Checkbox ändern", in: application)
+    try check(try formCheckboxValue(in: application) == checkboxBefore, "Command-Z did not switch the checkbox back")
+    try check(try formTextValue(in: application) == typedBefore, "Command-Z changed the text instead of the checkbox")
+    try pressUndo(in: application)
+    try expectSaveState("Gespeichert", in: application)
     print("PASS Command-Z and Shift-Command-Z work for typing, form fields, and checkboxes")
 }
 
