@@ -32,6 +32,7 @@ final class PDFDocumentStore: ObservableObject {
     private var formAnnotations: [String: PDFAnnotation] = [:]
     private var activeReadingDocumentIdentifier: String?
     private var isRestoringReadingState = false
+    private var history = PDFChangeHistory()
 
     @Published private(set) var workspaceMode: PDFWorkspaceMode {
         didSet {
@@ -59,7 +60,10 @@ final class PDFDocumentStore: ObservableObject {
     @Published var isDirty = false {
         didSet {
             // Saved or discarded: nothing is left that a crash could cost.
-            if !isDirty { discardRecoveryBackup() }
+            if !isDirty {
+                history.markSaved()
+                discardRecoveryBackup()
+            }
         }
     }
     @Published var statusMessage = "Bereit"
@@ -110,16 +114,26 @@ final class PDFDocumentStore: ObservableObject {
             && !annotation.hasSubtype(.widget) && !annotation.hasSubtype(.popup)
     }
 
-    /// The view must never mutate bounds before this central check.
+    /// The view must never mutate bounds before this central check. With
+    /// `continuing`, the move belongs to the same drag or held key as the last
+    /// one and is undone together with it.
     @discardableResult
-    func moveAnnotation(_ annotation: PDFAnnotation, on page: PDFPage, to bounds: CGRect) -> Bool {
+    func moveAnnotation(
+        _ annotation: PDFAnnotation, on page: PDFPage, to bounds: CGRect, continuing: Bool = false
+    ) -> Bool {
         guard canEditAnnotation(annotation, on: page), annotation === selectedAnnotation,
               bounds.origin.x.isFinite, bounds.origin.y.isFinite else { return false }
         let constrained = constrainedAnnotationBounds(bounds, on: page)
         guard constrained != annotation.bounds else { return false }
+        let previousBounds = annotation.bounds
+        let previousDate = annotation.modificationDate
+        let date = Date()
         annotation.bounds = constrained
-        annotation.modificationDate = Date()
+        annotation.modificationDate = date
         pdfView?.annotationsChanged(on: page)
+        record(.moveAnnotation(annotation, on: page, from: previousBounds, to: constrained,
+                               previousDate: previousDate, date: date),
+               name: "Anmerkung verschieben", merging: continuing)
         markChanged("Anmerkung verschoben")
         return true
     }
@@ -338,6 +352,7 @@ final class PDFDocumentStore: ObservableObject {
             guard replaceFile(at: fileURL, with: document) else { return false }
             savedFileState = FileState(path: fileURL.path)
             isDirty = false
+            UndoMenuModel.forgetTyping()
             statusMessage = "\(fileURL.lastPathComponent) gespeichert"
             return true
         }
@@ -376,6 +391,7 @@ final class PDFDocumentStore: ObservableObject {
         activateReadingState(for: url, document: document)
         persistCurrentReadingPosition()
         isDirty = false
+        UndoMenuModel.forgetTyping()
         statusMessage = "\(url.lastPathComponent) gespeichert"
         return true
     }
@@ -564,6 +580,7 @@ final class PDFDocumentStore: ObservableObject {
 
     func addBlankPage() {
         guard requirePermission(.assemblePages) else { return }
+        let createsDocument = document == nil
         ensureDocument()
         guard let document, let page = PDFUtilities.blankPage() else {
             return
@@ -571,6 +588,9 @@ final class PDFDocumentStore: ObservableObject {
 
         let insertionIndex = min(currentPageIndex + 1, document.pageCount)
         document.insert(page, at: insertionIndex)
+        if !createsDocument {
+            record(.insertPages([page], at: insertionIndex), name: "Leere Seite einfügen")
+        }
         markChanged("Leere Seite eingefügt", refreshDocumentOutline: true)
         goToPage(insertionIndex)
     }
@@ -600,13 +620,14 @@ final class PDFDocumentStore: ObservableObject {
             return 0
         }
 
+        let createsDocument = document == nil
         ensureDocument()
         guard let document else {
             return 0
         }
 
         let firstInsertedIndex = document.pageCount
-        var inserted = 0
+        var insertedPages: [PDFPage] = []
 
         for url in urls {
             guard let image = NSImage(contentsOf: url), let page = PDFPage(image: image) else {
@@ -614,10 +635,15 @@ final class PDFDocumentStore: ObservableObject {
             }
 
             document.insert(page, at: document.pageCount)
-            inserted += 1
+            insertedPages.append(page)
         }
 
+        let inserted = insertedPages.count
         if inserted > 0 {
+            if !createsDocument {
+                record(.insertPages(insertedPages, at: firstInsertedIndex),
+                       name: inserted == 1 ? "Bild einfügen" : "Bilder einfügen")
+            }
             markChanged("\(inserted) Bildseiten eingefügt", refreshDocumentOutline: true)
             goToPage(firstInsertedIndex)
         } else {
@@ -672,6 +698,7 @@ final class PDFDocumentStore: ObservableObject {
             remapInternalLinks(in: copiedPages, sourceDocument: source, sourceRange: 0...(source.pageCount - 1))
             preparedSources.append(prepared)
         }
+        let createsDocument = document == nil
         ensureDocument()
         guard let document else {
             return 0
@@ -684,6 +711,9 @@ final class PDFDocumentStore: ObservableObject {
         }
 
         if inserted > 0 {
+            if !createsDocument {
+                record(.insertPages(pages, at: firstInsertedIndex), name: "PDF zusammenführen")
+            }
             markChanged("\(inserted) Seiten zusammengeführt", refreshDocumentOutline: true)
             goToPage(firstInsertedIndex)
         } else {
@@ -849,10 +879,10 @@ final class PDFDocumentStore: ObservableObject {
         if selectedAnnotationPageIndex == deleteIndex {
             clearAnnotationSelection()
         }
-        if let deletedPage = document.page(at: deleteIndex) {
-            removeInternalLinks(targeting: deletedPage, in: document)
-        }
+        guard let deletedPage = document.page(at: deleteIndex) else { return }
+        let links = removeInternalLinks(targeting: deletedPage, in: document)
         document.removePage(at: deleteIndex)
+        record(.removePage(deletedPage, at: deleteIndex, links: links), name: "Seite löschen")
         let nextIndex = min(deleteIndex, document.pageCount - 1)
         markChanged("Seite \(deleteIndex + 1) gelöscht", refreshDocumentOutline: true)
         goToPage(nextIndex)
@@ -883,11 +913,9 @@ final class PDFDocumentStore: ObservableObject {
               session.page.bounds(for: .mediaBox) == session.geometry.mediaBox,
               session.page.bounds(for: .cropBox) == session.originalCrop,
               session.geometry.isValid(crop), crop != session.originalCrop else { return false }
-        session.page.setBounds(crop, for: .cropBox)
-        keepViewAliveForDeferredLayout()
-        // PDFKit must recalculate page layout after box changes; retain page identity,
-        // annotations, outline destinations and the user's current page.
-        pdfView?.layoutDocumentView()
+        setCropBox(crop, of: session.page)
+        record(.cropPage(session.page, from: session.originalCrop, to: crop),
+               name: crop == session.geometry.mediaBox ? "Zuschnitt zurücksetzen" : "Seite zuschneiden")
         markChanged(crop == session.geometry.mediaBox ? "Seitengröße wiederhergestellt" : "Seite zugeschnitten")
         goToPage(session.pageIndex)
         return true
@@ -898,6 +926,19 @@ final class PDFDocumentStore: ObservableObject {
         applyPageCrop(session.geometry.mediaBox, session: session)
     }
 
+    private func setCropBox(_ crop: CGRect, of page: PDFPage) {
+        page.setBounds(crop, for: .cropBox)
+        keepViewAliveForDeferredLayout()
+        // PDFKit must recalculate page layout after box changes; retain page identity,
+        // annotations, outline destinations and the user's current page.
+        pdfView?.layoutDocumentView()
+    }
+
+    private func setRotation(_ rotation: Int, of page: PDFPage) {
+        page.rotation = rotation
+        keepViewAliveForDeferredLayout()
+    }
+
     func rotateCurrentPage(clockwise: Bool) {
         guard requirePermission(.assemblePages) else { return }
         guard let page = currentPage else {
@@ -905,9 +946,10 @@ final class PDFDocumentStore: ObservableObject {
         }
 
         let delta = clockwise ? 90 : -90
-        let rotation = (page.rotation + delta + 360) % 360
-        page.rotation = rotation
-        keepViewAliveForDeferredLayout()
+        let previousRotation = page.rotation
+        let rotation = (previousRotation + delta + 360) % 360
+        setRotation(rotation, of: page)
+        record(.rotatePage(page, from: previousRotation, to: rotation), name: "Seite drehen")
         markChanged("Seite gedreht")
     }
 
@@ -937,6 +979,7 @@ final class PDFDocumentStore: ObservableObject {
 
         document.removePage(at: oldIndex)
         document.insert(page, at: newIndex)
+        record(.movePage(page, from: oldIndex, to: newIndex), name: "Seite verschieben")
         if selectedAnnotation?.page === page {
             selectedAnnotationPageIndex = newIndex
         }
@@ -1025,8 +1068,10 @@ final class PDFDocumentStore: ObservableObject {
             return false
         }
 
-        annotation.widgetStringValue = boundedValue
-        annotation.modificationDate = Date()
+        // Typing arrives character by character and is one step.
+        changeFormField(annotation, name: "Formularfeld ausfüllen", merging: true) {
+            annotation.widgetStringValue = boundedValue
+        }
         if let page = annotation.page {
             pdfView?.annotationsChanged(on: page)
         }
@@ -1055,13 +1100,37 @@ final class PDFDocumentStore: ObservableObject {
             return false
         }
 
-        annotation.buttonWidgetState = requestedState
-        annotation.modificationDate = Date()
+        changeFormField(annotation, name: "Checkbox ändern") {
+            annotation.buttonWidgetState = requestedState
+        }
         if let page = annotation.page {
             pdfView?.annotationsChanged(on: page)
         }
         markChanged("Checkbox „\(field.title)“ aktualisiert")
         return true
+    }
+
+    /// PDFKit may carry a value over to other widgets of the same field, so
+    /// all of them belong to the step.
+    private func changeFormField(
+        _ annotation: PDFAnnotation, name: String, merging: Bool = false, _ change: () -> Void
+    ) {
+        let fieldName = annotation.fieldName
+        let others = formAnnotations.values.filter {
+            $0 !== annotation && fieldName != nil && $0.fieldName == fieldName
+        }.sorted { $0.hash < $1.hash }
+        let widgets = [annotation] + others
+        let before = widgets.map(formValue(of:))
+        change()
+        annotation.modificationDate = Date()
+        record(.formValues(zip(widgets, before).map {
+            PDFFormValueChange(annotation: $0, before: $1, after: formValue(of: $0))
+        }), name: name, merging: merging)
+    }
+
+    private func formValue(of widget: PDFAnnotation) -> PDFFormValueChange.Value {
+        PDFFormValueChange.Value(text: widget.widgetStringValue, state: widget.buttonWidgetState,
+                                 modificationDate: widget.modificationDate)
     }
 
     func goToFormField(_ fieldID: String) {
@@ -1181,10 +1250,13 @@ final class PDFDocumentStore: ObservableObject {
     }
 
     func applySelectedAnnotationEdits() {
-        guard let candidate = selectedAnnotation, let selectedPage = candidate.page,
-              canEditAnnotation(candidate, on: selectedPage) else { return }
-        guard let annotation = selectedAnnotation, let page = annotation.page else {
-            statusMessage = "Keine Anmerkung ausgewählt."
+        guard let original = selectedAnnotation, let page = original.page,
+              canEditAnnotation(original, on: page),
+              let index = page.annotations.firstIndex(where: { $0 === original }) else { return }
+        // The edited copy takes the place of the original, which stays as it
+        // is for undo: a removed appearance cannot be put back by PDFKit.
+        guard let annotation = original.copy() as? PDFAnnotation else {
+            statusMessage = "Die Anmerkung konnte nicht geändert werden."
             return
         }
 
@@ -1199,55 +1271,29 @@ final class PDFDocumentStore: ObservableObject {
         annotation.contents = selectedAnnotationText
         applyCurrentStyle(to: annotation)
         annotation.modificationDate = Date()
+
+        let before = page.annotations
+        var after = before
+        after[index] = annotation
+        setAnnotations(after, on: page)
+        selectedAnnotation = annotation
+        record(.annotations([PDFAnnotationListChange(page: page, before: before, after: after)]),
+               name: "\(selectedAnnotationTypeTitle) ändern")
         pdfView?.annotationsChanged(on: page)
         markChanged("\(selectedAnnotationTypeTitle) aktualisiert")
     }
 
-    func moveSelectedAnnotationBy(x: CGFloat, y: CGFloat) {
-        guard let candidate = selectedAnnotation, let selectedPage = candidate.page,
-              canEditAnnotation(candidate, on: selectedPage) else { return }
-        guard let annotation = selectedAnnotation, let page = annotation.page else {
-            statusMessage = "Keine Anmerkung ausgewählt."
-            return
-        }
-
-        let originalBounds = annotation.bounds
-        var movedBounds = originalBounds.offsetBy(dx: x, dy: y)
-        movedBounds.origin = clampedAnnotationOrigin(for: movedBounds, on: page)
-        guard movedBounds != originalBounds else {
-            return
-        }
-
-        annotation.bounds = movedBounds
-        annotation.modificationDate = Date()
-        pdfView?.annotationsChanged(on: page)
-        markChanged("Anmerkung verschoben")
-    }
-
-    func annotationMoveDidFinish(
-        _ annotation: PDFAnnotation,
-        on page: PDFPage,
-        from originalBounds: CGRect
-    ) {
-        guard canEditAnnotation(annotation, on: page),
-              annotation === selectedAnnotation, annotation.bounds != originalBounds else {
-            return
-        }
-
-        annotation.modificationDate = Date()
-        pdfView?.annotationsChanged(on: page)
-        markChanged("Anmerkung verschoben")
+    func moveSelectedAnnotationBy(x: CGFloat, y: CGFloat, continuing: Bool = false) {
+        guard let annotation = selectedAnnotation, let page = annotation.page else { return }
+        moveAnnotation(annotation, on: page, to: annotation.bounds.offsetBy(dx: x, dy: y), continuing: continuing)
     }
 
     func removeSelectedAnnotation() {
-        guard let candidate = selectedAnnotation, let selectedPage = candidate.page,
-              canEditAnnotation(candidate, on: selectedPage) else { return }
-        guard let annotation = selectedAnnotation, let page = annotation.page else {
-            statusMessage = "Keine Anmerkung ausgewählt."
-            return
-        }
+        guard let annotation = selectedAnnotation, let page = annotation.page,
+              canEditAnnotation(annotation, on: page) else { return }
 
-        page.removeAnnotation(annotation)
+        let name = "\(selectedAnnotationTypeTitle) löschen"
+        changeAnnotations(on: [page], name: name) { page.removeAnnotation(annotation) }
         clearAnnotationSelection()
         pdfView?.annotationsChanged(on: page)
         markChanged("Anmerkung entfernt")
@@ -1280,12 +1326,14 @@ final class PDFDocumentStore: ObservableObject {
                 continue
             }
 
-            location.page.addAnnotation(annotation)
             addedAnnotations.append((annotation, location.page))
         }
 
         guard let first = addedAnnotations.first else {
             return
+        }
+        changeAnnotations(on: addedAnnotations.map(\.page), name: "Link einfügen") {
+            for added in addedAnnotations { added.page.addAnnotation(added.annotation) }
         }
 
         selectedTool = .link
@@ -1314,7 +1362,7 @@ final class PDFDocumentStore: ObservableObject {
         annotation.fontColor = annotationColor.nsColor
         annotation.color = .clear
         annotation.border = border(lineWidth: 0)
-        page.addAnnotation(annotation)
+        changeAnnotations(on: [page], name: "Textfeld einfügen") { page.addAnnotation(annotation) }
         selectedTool = .text
         selectAnnotation(annotation, on: page)
         selectedTool = .text
@@ -1334,7 +1382,7 @@ final class PDFDocumentStore: ObservableObject {
         )
         annotation.contents = "Notiz"
         annotation.color = annotationColor.nsColor
-        page.addAnnotation(annotation)
+        changeAnnotations(on: [page], name: "Notiz einfügen") { page.addAnnotation(annotation) }
         selectedTool = .note
         selectAnnotation(annotation, on: page)
         selectedTool = .note
@@ -1354,7 +1402,7 @@ final class PDFDocumentStore: ObservableObject {
             return
         }
 
-        var count = 0
+        var markups: [(annotation: PDFAnnotation, page: PDFPage)] = []
         for lineSelection in lineSelections {
             for page in lineSelection.pages {
                 guard page.document === document else { continue }
@@ -1365,12 +1413,14 @@ final class PDFDocumentStore: ObservableObject {
 
                 let annotation = PDFAnnotation(bounds: bounds, forType: kind.pdfSubtype, withProperties: nil)
                 annotation.color = annotationColor.nsColor.withAlphaComponent(kind == .highlight ? 0.45 : 0.85)
-                page.addAnnotation(annotation)
-                count += 1
+                markups.append((annotation, page))
             }
         }
 
-        if count > 0 {
+        if !markups.isEmpty {
+            changeAnnotations(on: markups.map(\.page), name: kind.changeName) {
+                for markup in markups { markup.page.addAnnotation(markup.annotation) }
+            }
             selectedTool = .highlight
             markChanged("Anmerkung hinzugefügt")
         } else {
@@ -1394,7 +1444,7 @@ final class PDFDocumentStore: ObservableObject {
         annotation.fontColor = annotationColor.nsColor
         annotation.color = annotationColor.nsColor.withAlphaComponent(0.12)
         annotation.border = border(lineWidth: 1.5)
-        page.addAnnotation(annotation)
+        changeAnnotations(on: [page], name: "Stempel einfügen") { page.addAnnotation(annotation) }
         selectedTool = .stamp
         selectAnnotation(annotation, on: page)
         selectedTool = .stamp
@@ -1417,7 +1467,7 @@ final class PDFDocumentStore: ObservableObject {
         annotation.fontColor = annotationColor.nsColor
         annotation.color = .clear
         annotation.border = border(lineWidth: 1)
-        page.addAnnotation(annotation)
+        changeAnnotations(on: [page], name: "Signaturfeld einfügen") { page.addAnnotation(annotation) }
         selectedTool = .sign
         selectAnnotation(annotation, on: page)
         selectedTool = .sign
@@ -1432,7 +1482,7 @@ final class PDFDocumentStore: ObservableObject {
             return
         }
 
-        page.removeAnnotation(annotation)
+        changeAnnotations(on: [page], name: "Anmerkung löschen") { page.removeAnnotation(annotation) }
         if annotation === selectedAnnotation {
             clearAnnotationSelection()
         }
@@ -1463,6 +1513,225 @@ final class PDFDocumentStore: ObservableObject {
         return result
     }
 
+    // MARK: - Undo and redo
+
+    /// The name of the step that can be undone now, nil when there is none or
+    /// the current mode or protection does not allow it.
+    var undoName: String? {
+        history.undoStack.last.flatMap { canPerform($0.edit.operation) ? $0.name : nil }
+    }
+
+    var redoName: String? {
+        history.redoStack.last.flatMap { canPerform($0.edit.operation) ? $0.name : nil }
+    }
+
+    @discardableResult
+    func undoLastChange() -> Bool {
+        guard let change = history.undoStack.last, requirePermission(change.edit.operation),
+              checkStillFits(change.edit, undoing: true) else { return false }
+        UndoMenuModel.forgetTyping()
+        apply(change.edit, undoing: true)
+        restorePageBookmarks(change.droppedBookmarks)
+        history.finishUndo(droppedBookmarks: discardInvalidPageBookmarks())
+        finishStep(change, undoing: true)
+        statusMessage = "Rückgängig: \(change.name)"
+        return true
+    }
+
+    @discardableResult
+    func redoLastChange() -> Bool {
+        guard let change = history.redoStack.last, requirePermission(change.edit.operation),
+              checkStillFits(change.edit, undoing: false) else { return false }
+        UndoMenuModel.forgetTyping()
+        apply(change.edit, undoing: false)
+        restorePageBookmarks(change.droppedBookmarks)
+        history.finishRedo(droppedBookmarks: discardInvalidPageBookmarks())
+        finishStep(change, undoing: false)
+        statusMessage = "Wiederholt: \(change.name)"
+        return true
+    }
+
+    private func finishStep(_ change: PDFChangeHistory.Change, undoing: Bool) {
+        markChanged("", refreshDocumentOutline: change.edit.changesPageOrder)
+        let target = pageIndex(toShowAfter: change, undoing: undoing)
+        if change.edit.changesPageOrder || target != currentPageIndex { goToPage(target) }
+    }
+
+    /// Call after the change and before `markChanged`.
+    private func record(_ edit: PDFEdit, name: String, merging: Bool = false) {
+        let withoutEffect = history.record(edit, name: name, pageIndexBefore: currentPageIndex, merging: merging)
+        // Also puts the modification dates back.
+        if let withoutEffect { apply(withoutEffect, undoing: true) }
+        if case .formValues = edit { return }
+        UndoMenuModel.forgetTyping()
+    }
+
+    private func changeAnnotations(on pages: [PDFPage], name: String, _ change: () -> Void) {
+        var seen: Set<ObjectIdentifier> = []
+        let uniquePages = pages.filter { seen.insert(ObjectIdentifier($0)).inserted }
+        let before = uniquePages.map(\.annotations)
+        change()
+        record(.annotations(zip(uniquePages, before).map {
+            PDFAnnotationListChange(page: $0, before: $1, after: $0.annotations)
+        }), name: name)
+    }
+
+    /// The history is linear, so this always holds. Should PDFKit ever hand
+    /// out other pages, the steps are dropped instead of changing the wrong one.
+    private func checkStillFits(_ edit: PDFEdit, undoing: Bool) -> Bool {
+        guard let document else { return false }
+        func isHere(_ page: PDFPage) -> Bool { pageIndex(of: page, in: document) != nil }
+        func isAt(_ page: PDFPage, _ index: Int) -> Bool {
+            (0..<document.pageCount).contains(index) && document.page(at: index) === page
+        }
+
+        let fits: Bool
+        switch edit {
+        case let .insertPages(pages, index):
+            fits = undoing
+                ? pages.count < document.pageCount
+                    && pages.enumerated().allSatisfy { isAt($0.element, index + $0.offset) }
+                : index <= document.pageCount
+        case let .removePage(page, index, links):
+            fits = (undoing ? index <= document.pageCount : document.pageCount > 1 && isAt(page, index))
+                && links.allSatisfy { isHere($0.page) || $0.page === page }
+        case let .movePage(page, from, to):
+            fits = isAt(page, undoing ? to : from)
+        case let .rotatePage(page, _, _), let .cropPage(page, _, _):
+            fits = isHere(page)
+        case let .annotations(changes):
+            fits = changes.allSatisfy { isHere($0.page) }
+        case let .moveAnnotation(annotation, page, _, _, _, _):
+            fits = isHere(page) && page.annotations.contains { $0 === annotation }
+        case let .formValues(changes):
+            fits = changes.allSatisfy { $0.annotation.page.map(isHere) ?? false }
+        }
+        if !fits {
+            history.reset()
+            statusMessage = "Dieser Schritt kann nicht mehr geändert werden."
+            objectWillChange.send()
+        }
+        return fits
+    }
+
+    private func apply(_ edit: PDFEdit, undoing: Bool) {
+        guard let document else { return }
+        func insert(_ pages: [PDFPage], at index: Int) {
+            for (offset, page) in pages.enumerated() { document.insert(page, at: index + offset) }
+        }
+        func remove(_ count: Int, at index: Int) {
+            if let selected = selectedAnnotation?.page,
+               (index..<index + count).contains(document.index(for: selected)) { clearAnnotationSelection() }
+            for _ in 0..<count { document.removePage(at: index) }
+        }
+
+        switch edit {
+        case let .insertPages(pages, index):
+            if undoing { remove(pages.count, at: index) } else { insert(pages, at: index) }
+        case let .removePage(page, index, links):
+            if undoing {
+                insert([page], at: index)
+                applyAnnotationLists(links, undoing: true)
+            } else {
+                applyAnnotationLists(links, undoing: false)
+                remove(1, at: index)
+            }
+        case let .movePage(page, from, to):
+            document.removePage(at: undoing ? to : from)
+            document.insert(page, at: undoing ? from : to)
+        case let .rotatePage(page, from, to):
+            setRotation(undoing ? from : to, of: page)
+        case let .cropPage(page, from, to):
+            setCropBox(undoing ? from : to, of: page)
+        case let .annotations(changes):
+            applyAnnotationLists(changes, undoing: undoing)
+        case let .moveAnnotation(annotation, page, from, to, previousDate, date):
+            annotation.bounds = undoing ? from : to
+            annotation.modificationDate = undoing ? previousDate : date
+            pdfView?.annotationsChanged(on: page)
+        case let .formValues(changes):
+            for change in changes {
+                let value = undoing ? change.before : change.after
+                let widget = change.annotation
+                if widget.widgetFieldType == .text {
+                    if widget.widgetStringValue != value.text { widget.widgetStringValue = value.text }
+                } else if widget.buttonWidgetState != value.state {
+                    widget.buttonWidgetState = value.state
+                }
+                widget.modificationDate = value.modificationDate
+                if let page = widget.page { pdfView?.annotationsChanged(on: page) }
+            }
+        }
+    }
+
+    private func applyAnnotationLists(_ changes: [PDFAnnotationListChange], undoing: Bool) {
+        for change in changes {
+            let old = undoing ? change.after : change.before
+            let new = undoing ? change.before : change.after
+            setAnnotations(new, on: change.page)
+            pdfView?.annotationsChanged(on: change.page)
+
+            guard let selectedAnnotation, !new.contains(where: { $0 === selectedAnnotation }),
+                  let index = old.firstIndex(where: { $0 === selectedAnnotation }) else { continue }
+            if old.count == new.count {
+                // The edited and the original version take each other's place.
+                let replacement = new[index]
+                self.selectedAnnotation = replacement
+                selectedAnnotationText = replacement.contents ?? ""
+                loadStyle(from: replacement)
+                loadLinkTarget(from: replacement)
+            } else {
+                clearAnnotationSelection()
+            }
+        }
+    }
+
+    /// Makes `annotations` the exact list of the page, in this order.
+    private func setAnnotations(_ annotations: [PDFAnnotation], on page: PDFPage) {
+        let current = page.annotations
+        let unchanged = zip(current, annotations).prefix { $0 === $1 }.count
+        for annotation in current.dropFirst(unchanged).reversed() { page.removeAnnotation(annotation) }
+        for annotation in annotations.dropFirst(unchanged) {
+            page.addAnnotation(annotation)
+            // PDFKit adds the popup of a note along with it. Where it belongs
+            // to the list, it has its own turn.
+            if let popup = annotation.popup, popup !== annotation,
+               page.annotations.last === popup { page.removeAnnotation(popup) }
+        }
+    }
+
+    private func pageIndex(toShowAfter change: PDFChangeHistory.Change, undoing: Bool) -> Int {
+        func index(_ page: PDFPage?) -> Int {
+            guard let page, let document else { return currentPageIndex }
+            return pageIndex(of: page, in: document) ?? currentPageIndex
+        }
+
+        switch change.edit {
+        case let .insertPages(_, first):
+            return undoing ? min(change.pageIndexBefore, max(pageCount - 1, 0)) : first
+        case let .removePage(_, removed, _):
+            return undoing ? removed : min(removed, max(pageCount - 1, 0))
+        case let .movePage(page, _, _), let .rotatePage(page, _, _), let .cropPage(page, _, _):
+            return index(page)
+        case let .moveAnnotation(_, page, _, _, _, _):
+            return index(page)
+        case let .annotations(changes):
+            return index(changes.first?.page)
+        case let .formValues(changes):
+            return index(changes.first?.annotation.page)
+        }
+    }
+
+    private func restorePageBookmarks(_ dropped: [PDFPageBookmark]) {
+        let restored = dropped.filter { bookmark in
+            (0..<pageCount).contains(bookmark.pageIndex)
+                && !pageBookmarks.contains { $0.pageIndex == bookmark.pageIndex || $0.id == bookmark.id }
+        }
+        guard !restored.isEmpty else { return }
+        pageBookmarks = (pageBookmarks + restored).sorted { $0.pageIndex < $1.pageIndex }
+        persistPageBookmarks()
+    }
+
     private func setDocument(_ document: PDFDocument?, url: URL?, dirty: Bool, fileState: FileState? = nil) {
         isRestoringReadingState = true
         activeReadingDocumentIdentifier = nil
@@ -1472,6 +1741,7 @@ final class PDFDocumentStore: ObservableObject {
         // The replaced document was saved or deliberately discarded before.
         discardRecoveryBackup()
         restoredFrom = nil
+        history.reset()
         self.document = document
         self.fileURL = url
         self.savedFileState = fileState
@@ -1505,13 +1775,14 @@ final class PDFDocumentStore: ObservableObject {
     private func markChanged(_ message: String, refreshDocumentOutline: Bool = false) {
         refreshSelectedAnnotationLocation()
         refreshFormFields()
-        discardInvalidPageBookmarks()
+        history.noteDroppedBookmarks(discardInvalidPageBookmarks())
         if refreshDocumentOutline, let document {
             documentOutline = readDocumentOutline(from: document)
         }
-        isDirty = true
+        // Undoing back to the saved state leaves nothing to save or back up.
+        isDirty = !history.isAtSavedState
         revision += 1
-        scheduleRecoveryBackup()
+        if isDirty { scheduleRecoveryBackup() }
         statusMessage = message
         pdfView?.needsDisplay = true
         syncFromPDFView(pdfView)
@@ -1612,18 +1883,20 @@ final class PDFDocumentStore: ObservableObject {
         preferences.set(encodedBookmarks, forKey: defaultsKey)
     }
 
-    private func discardInvalidPageBookmarks() {
+    private func discardInvalidPageBookmarks() -> [PDFPageBookmark] {
         guard let document else {
-            return
+            return []
         }
 
         let validBookmarks = pageBookmarks.filter { (0..<document.pageCount).contains($0.pageIndex) }
         guard validBookmarks != pageBookmarks else {
-            return
+            return []
         }
 
+        let dropped = pageBookmarks.filter { !validBookmarks.contains($0) }
         pageBookmarks = validBookmarks
         persistPageBookmarks()
+        return dropped
     }
 
     private func readDocumentOutline(from document: PDFDocument) -> [PDFOutlineItem] {
@@ -1990,7 +2263,10 @@ final class PDFDocumentStore: ObservableObject {
         }
     }
 
-    private func removeInternalLinks(targeting targetPage: PDFPage, in document: PDFDocument) {
+    private func removeInternalLinks(
+        targeting targetPage: PDFPage, in document: PDFDocument
+    ) -> [PDFAnnotationListChange] {
+        var changes: [PDFAnnotationListChange] = []
         for pageIndex in 0..<document.pageCount {
             guard let page = document.page(at: pageIndex) else {
                 continue
@@ -2001,10 +2277,14 @@ final class PDFDocumentStore: ObservableObject {
                     && annotation.url == nil
                     && annotation.destination?.page === targetPage
             }
+            guard !linksToRemove.isEmpty else { continue }
+            let before = page.annotations
             for annotation in linksToRemove {
                 page.removeAnnotation(annotation)
             }
+            changes.append(PDFAnnotationListChange(page: page, before: before, after: page.annotations))
         }
+        return changes
     }
 
     private func clampedAnnotationOrigin(for bounds: CGRect, on page: PDFPage) -> CGPoint {

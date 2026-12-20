@@ -13,6 +13,7 @@ usage() {
     "  - dirty-state visibility and protection for New, Close, and Quit" \
     "  - safely filling and saving a private copy of the PDF form fixture" \
     "  - read-only form protection and PDFKit persistence readback" \
+    "  - Command-Z and Shift-Command-Z for pages, annotations, form fields, and typing" \
     "  - restoring unsaved changes after the running app was killed" \
     "  - resetting to reading mode after every successful open and app restart" \
     "" \
@@ -80,6 +81,7 @@ done
 read -r -d '' smoke_program <<'SWIFT' || true
 import AppKit
 import ApplicationServices
+import Carbon
 import Foundation
 import PDFKit
 
@@ -392,6 +394,7 @@ func expectReaderPage(
 
 func pressCommandShortcut(
     keyCode: CGKeyCode,
+    modifiers: CGEventFlags = .maskCommand,
     description: String,
     in application: NSRunningApplication
 ) throws {
@@ -424,8 +427,8 @@ func pressCommandShortcut(
         throw SmokeFailure(description: "the \(description) keyboard shortcut could not be constructed")
     }
 
-    keyDown.flags = .maskCommand
-    keyUp.flags = .maskCommand
+    keyDown.flags = modifiers
+    keyUp.flags = modifiers
     keyDown.postToPid(application.processIdentifier)
     keyUp.postToPid(application.processIdentifier)
 }
@@ -601,6 +604,187 @@ func discardByClosingAndExpectSavedState(
     )
 }
 
+/// Finds an entry by how its title begins, in whatever language macOS names
+/// the Edit menu itself.
+func menuItem(startingWith title: String, in application: NSRunningApplication) -> AXUIElement? {
+    let applicationElement = AXUIElementCreateApplication(application.processIdentifier)
+    guard let value = attribute(applicationElement, kAXMenuBarAttribute) else { return nil }
+    let menuBar = unsafeDowncast(value, to: AXUIElement.self)
+    return childElements(menuBar).flatMap { childElements($0) }.flatMap { childElements($0) }.first {
+        (attribute($0, kAXTitleAttribute) as? String)?.hasPrefix(title) == true
+    }
+}
+
+func expectUndoMenu(undo: String?, redo: String?, in application: NSRunningApplication) throws {
+    for (title, name) in [("Rückgängig", undo), ("Wiederholen", redo)] {
+        let expected = name.map { "\(title): \($0)" } ?? title
+        var seen = "no entry"
+        do {
+            try awaitCondition("the menu entry \(expected)") {
+                guard let item = menuItem(startingWith: title, in: application) else { return false }
+                let isEnabled = attribute(item, kAXEnabledAttribute) as? Bool == true
+                seen = "\(attribute(item, kAXTitleAttribute) as? String ?? ""), enabled: \(isEnabled)"
+                return attribute(item, kAXTitleAttribute) as? String == expected && isEnabled == (name != nil)
+            }
+        } catch {
+            throw SmokeFailure(description: "expected the menu entry \(expected), found \(seen)")
+        }
+    }
+}
+
+func expectSaveState(_ state: String, in application: NSRunningApplication) throws {
+    try awaitCondition("the document state \(state)") {
+        snapshot(for: application).contains { visibleText(of: $0) == state }
+    }
+}
+
+/// Z and Y change places between German and US keyboards.
+func keyCode(typing character: String) throws -> CGKeyCode {
+    let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource().takeRetainedValue()
+    let property = try TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData).unwrap("the keyboard layout")
+    let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+    return try data.withUnsafeBytes { buffer in
+        let layout = try buffer.bindMemory(to: UCKeyboardLayout.self).baseAddress.unwrap("the keyboard layout data")
+        for code in UInt16(0)..<128 {
+            var deadKeys: UInt32 = 0, length = 0
+            var typed = [UniChar](repeating: 0, count: 4)
+            let status = UCKeyTranslate(layout, code, UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()),
+                                        OptionBits(kUCKeyTranslateNoDeadKeysMask), &deadKeys, typed.count, &length, &typed)
+            if status == noErr, String(utf16CodeUnits: typed, count: length) == character { return code }
+        }
+        throw SmokeFailure(description: "the keyboard layout has no key for \(character)")
+    }
+}
+
+func pressUndo(in application: NSRunningApplication) throws {
+    try pressCommandShortcut(keyCode: keyCode(typing: "z"), description: "Command-Z", in: application)
+}
+
+func pressRedo(in application: NSRunningApplication) throws {
+    try pressCommandShortcut(keyCode: keyCode(typing: "z"), modifiers: [.maskCommand, .maskShift], description: "Shift-Command-Z", in: application)
+}
+
+func typeText(_ text: String, in application: NSRunningApplication) throws {
+    for character in text {
+        let units = Array(String(character).utf16)
+        for keyDown in [true, false] {
+            let event = try CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: keyDown).unwrap("a key event")
+            event.flags = []
+            event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+            event.postToPid(application.processIdentifier)
+        }
+        pause(for: 0.05)
+    }
+}
+
+func verifyUndoAndRedo(pagesAt pagesURL: URL, formAt formURL: URL, in application: NSRunningApplication) throws {
+    func openForEditing(_ url: URL) throws {
+        try openFixture(url)
+        try awaitCondition("\(url.lastPathComponent) to open") {
+            snapshot(for: application).contains { visibleText(of: $0).contains(url.lastPathComponent) }
+        }
+        try expectReadingMode(in: application)
+        try expectUndoMenu(undo: nil, redo: nil, in: application)
+        try pressWorkspaceToggle(in: application)
+        try expectEditingMode(in: application)
+        try expectUndoMenu(undo: nil, redo: nil, in: application)
+    }
+    func pageCount() -> Int? { PDFDocument(url: pagesURL)?.pageCount }
+
+    try openForEditing(pagesURL)
+    try pressButton(titled: "Rechts drehen", in: application)
+    try expectUndoMenu(undo: "Seite drehen", redo: nil, in: application)
+    try pressButton(titled: "Aktuelle Seite löschen", in: application)
+    try expectUndoMenu(undo: "Seite löschen", redo: nil, in: application)
+    try pressButton(titled: "Notiz", in: application)
+    try expectUndoMenu(undo: "Notiz einfügen", redo: nil, in: application)
+    try expectSaveState("Ungespeichert", in: application)
+
+    try pressUndo(in: application)
+    try expectUndoMenu(undo: "Seite löschen", redo: "Notiz einfügen", in: application)
+    try pressUndo(in: application)
+    try expectUndoMenu(undo: "Seite drehen", redo: "Seite löschen", in: application)
+    try expectSaveState("Ungespeichert", in: application)
+    try pressUndo(in: application)
+    try expectUndoMenu(undo: nil, redo: "Seite drehen", in: application)
+    try expectSaveState("Gespeichert", in: application)
+    try check(element(named: "documentEditedIndicator", in: application) == nil,
+              "undoing everything still marks the document as edited")
+
+    try pressRedo(in: application)
+    try expectUndoMenu(undo: "Seite drehen", redo: "Seite löschen", in: application)
+    try pressRedo(in: application)
+    try expectUndoMenu(undo: "Seite löschen", redo: "Notiz einfügen", in: application)
+    try pressElement(named: "toolbarSaveDocument", in: application)
+    try expectSaveState("Gespeichert", in: application)
+    try check(pageCount() == 2, "the redone page deletion was not saved")
+    try pressUndo(in: application)
+    try expectSaveState("Ungespeichert", in: application)
+    try pressElement(named: "toolbarSaveDocument", in: application)
+    try expectSaveState("Gespeichert", in: application)
+    try check(pageCount() == 3, "the page brought back by Command-Z was not saved")
+    try check(PDFDocument(url: pagesURL)?.page(at: 0)?.rotation == 90, "undo went back one step too far")
+    print("PASS Command-Z and Shift-Command-Z take back and repeat page and annotation changes")
+
+    // The reading mode protects the document against undo as well.
+    try pressWorkspaceToggle(in: application)
+    try expectUndoMenu(undo: nil, redo: nil, in: application)
+    try pressUndo(in: application)
+    pause(for: 0.4)
+    try check(element(named: "documentEditedIndicator", in: application) == nil, "Command-Z changed a PDF in reading mode")
+    try pressWorkspaceToggle(in: application)
+    try expectUndoMenu(undo: "Seite drehen", redo: "Seite löschen", in: application)
+    print("PASS reading mode disables Command-Z and keeps the steps")
+
+    try openForEditing(formURL)
+    let start = try formTextValue(in: application)
+    try pressElement(named: "formCheckbox.KlarfolioConsent", in: application)
+    try expectUndoMenu(undo: "Checkbox ändern", redo: nil, in: application)
+    let checkbox = try formCheckboxValue(in: application)
+    try pressUndo(in: application)
+    try awaitCondition("Command-Z to switch the checkbox back") {
+        (try? formCheckboxValue(in: application)) == !checkbox
+    }
+    try expectSaveState("Gespeichert", in: application)
+
+    // Real typing: Command-Z takes back the text while the field has focus.
+    let field = try formTextField(in: application)
+    try check(AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success,
+              "the form field rejected focus")
+    pause(for: 0.3)
+    try typeText("Tippen", in: application)
+    try awaitCondition("the typed text") { (try? formTextValue(in: application))?.contains("Tippen") == true }
+    let typed = try formTextValue(in: application)
+    try expectUndoMenu(undo: "Texteingabe", redo: nil, in: application)
+    try pressUndo(in: application)
+    try awaitCondition("Command-Z to take back typing") { (try? formTextValue(in: application)) == start }
+    try expectSaveState("Gespeichert", in: application)
+    try pressRedo(in: application)
+    try awaitCondition("Shift-Command-Z to repeat typing") { (try? formTextValue(in: application)) == typed }
+    try expectSaveState("Ungespeichert", in: application)
+
+    // After another change that change comes first, then the whole field.
+    try pressButton(titled: "Rechts drehen", in: application)
+    try expectUndoMenu(undo: "Seite drehen", redo: nil, in: application)
+    try pressUndo(in: application)
+    try expectUndoMenu(undo: "Formularfeld ausfüllen", redo: "Seite drehen", in: application)
+    try pressUndo(in: application)
+    try awaitCondition("Command-Z to show the former field value") { (try? formTextValue(in: application)) == start }
+    try expectSaveState("Gespeichert", in: application)
+    try pressRedo(in: application)
+    try awaitCondition("Shift-Command-Z to fill the field again") { (try? formTextValue(in: application)) == typed }
+    try pressUndo(in: application)
+    try expectSaveState("Gespeichert", in: application)
+    try expectUndoMenu(undo: nil, redo: "Formularfeld ausfüllen", in: application)
+
+    // The field still has the focus; new typing is taken back as typing.
+    try typeText("X", in: application)
+    try expectUndoMenu(undo: "Texteingabe", redo: nil, in: application)
+    try pressUndo(in: application)
+    try expectSaveState("Gespeichert", in: application)
+    print("PASS Command-Z and Shift-Command-Z work for typing, form fields, and checkboxes")
+}
+
 func recoveryQuestionIsVisible(in application: NSRunningApplication) -> Bool {
     ["recovery.restore", "recovery.discard", "recovery.later"].allSatisfy {
         element(named: $0, in: application) != nil
@@ -770,6 +954,12 @@ do {
     }
     try expectReadingMode(in: application)
     print("PASS versioned three-page PDF opens in reading mode")
+
+    let undoPagesURL = temporaryDirectory.appendingPathComponent("Rueckgaengig-Seiten.pdf")
+    let undoFormURL = temporaryDirectory.appendingPathComponent("Rueckgaengig-Formular.pdf")
+    try FileManager.default.copyItem(at: fixtureURL, to: undoPagesURL)
+    try FileManager.default.copyItem(at: formFixtureURL, to: undoFormURL)
+    try verifyUndoAndRedo(pagesAt: undoPagesURL, formAt: undoFormURL, in: application)
 
     for pageIndex in 0..<4 {
         let cropURL = temporaryDirectory.appendingPathComponent("Zuschnitt-\(pageIndex * 90).pdf")
