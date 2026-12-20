@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import KlarfolioPDFTestFixtures
 import Testing
@@ -171,7 +172,8 @@ struct DocumentWindowPresentationTests {
 
         #expect(!delegate.openExternalDocumentURLs([PDFTestFixture.invalidDocument.url]))
         delegate.register(documentStore: store)
-        #expect(scheduled.isEmpty)
+        scheduled.forEach { $0() }
+        #expect(presenter.requests == [true])
     }
 
     @Test("Ungültige Dateien holen kein Fenster nach vorne")
@@ -183,6 +185,91 @@ struct DocumentWindowPresentationTests {
 
         #expect(!delegate.openExternalDocumentURLs([try #require(URL(string: "https://example.com/a.pdf"))]))
         #expect(presenter.requests.isEmpty)
+    }
+
+    // Issue #38: Dock-Klick, oder `open` ohne Datei.
+
+    @Test("Dock-Klick ohne Fenster öffnet genau eines, auch bei mehreren raschen Klicks")
+    @MainActor
+    func dockClickOpensExactlyOneWindow() {
+        let presenter = RecordingWindowPresenter(hasWindow: false)
+        var scheduled: [@MainActor () -> Void] = []
+        let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { scheduled.append($0) })
+        let store = PDFDocumentStore()
+        delegate.register(documentStore: store)
+        var opened = 0
+        delegate.registerMainWindowOpener { opened += 1 }
+
+        // Ein sichtbares Fenster „Datenschutz“ zählt nicht als Dokumentfenster.
+        #expect(!reopen(delegate, hasVisibleWindows: true))
+        #expect(!reopen(delegate, hasVisibleWindows: false))
+        #expect(opened == 1)
+
+        // Gemeldet, aber noch nicht auf dem Bildschirm: weiter warten.
+        delegate.register(documentStore: store)
+        #expect(!reopen(delegate, hasVisibleWindows: false))
+        scheduled.removeFirst()()
+        #expect(!reopen(delegate, hasVisibleWindows: false))
+        #expect(opened == 1)
+
+        presenter.hasWindow = true
+        scheduled.removeFirst()()
+        #expect(scheduled.isEmpty)
+        #expect(reopen(delegate, hasVisibleWindows: true))
+
+        // Wieder geschlossen: Der nächste Klick öffnet sofort ein neues.
+        presenter.hasWindow = false
+        #expect(!reopen(delegate, hasVisibleWindows: false))
+        #expect(opened == 2)
+        // Ein Dock-Klick verändert die Fenstergröße nicht.
+        #expect(presenter.requests.isEmpty)
+    }
+
+    @Test("Dock-Klick und PDF aus dem Finder kurz nacheinander öffnen zusammen ein Fenster", arguments: [true, false])
+    @MainActor
+    func dockClickAndFinderOpenShareOneWindow(dockFirst: Bool) {
+        let presenter = RecordingWindowPresenter(hasWindow: false)
+        var scheduled: [@MainActor () -> Void] = []
+        let delegate = AppDelegate(windowPresenter: presenter, schedulePresentation: { scheduled.append($0) })
+        let store = PDFDocumentStore()
+        delegate.register(documentStore: store)
+        var opened = 0
+        delegate.registerMainWindowOpener { opened += 1 }
+
+        if dockFirst { #expect(!reopen(delegate, hasVisibleWindows: false)) }
+        #expect(delegate.openExternalDocumentURLs([PDFTestFixture.searchableThreePages.url]))
+        if !dockFirst { #expect(!reopen(delegate, hasVisibleWindows: false)) }
+        #expect(opened + presenter.requests.filter { $0 }.count == 1)
+
+        // Das PDF wird im neuen Fenster trotzdem nach vorne geholt.
+        delegate.register(documentStore: store)
+        presenter.hasWindow = true
+        #expect(scheduled.count == 1)
+        scheduled.forEach { $0() }
+        #expect(presenter.requests.last == false)
+
+        presenter.hasWindow = false
+        #expect(!reopen(delegate, hasVisibleWindows: false))
+        #expect(opened == (dockFirst ? 2 : 1))
+    }
+
+    @Test("Vorhandenes Fenster und laufender App-Start bleiben macOS überlassen")
+    @MainActor
+    func dockClickLeavesExistingWindowsToMacOS() {
+        let presenter = RecordingWindowPresenter(hasWindow: false)
+        let delegate = AppDelegate(windowPresenter: presenter)
+        // Beim Start gibt es noch kein Fenster, das SwiftUI gemeldet hätte.
+        #expect(reopen(delegate, hasVisibleWindows: false))
+
+        presenter.hasWindow = true
+        delegate.registerMainWindowOpener { Issue.record("Ein zweites Fenster wurde geöffnet") }
+        #expect(reopen(delegate, hasVisibleWindows: false))
+        #expect(reopen(delegate, hasVisibleWindows: true))
+    }
+
+    @MainActor
+    private func reopen(_ delegate: AppDelegate, hasVisibleWindows: Bool) -> Bool {
+        delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: hasVisibleWindows)
     }
 }
 
@@ -196,6 +283,8 @@ private final class RecordingWindowPresenter: DocumentWindowPresenting {
     init(hasWindow: Bool) {
         self.hasWindow = hasWindow
     }
+
+    func hasDocumentWindow() -> Bool { hasWindow }
 
     func presentDocumentWindow(openingNewWindowIfNeeded: Bool) -> Bool {
         requests.append(openingNewWindowIfNeeded)
