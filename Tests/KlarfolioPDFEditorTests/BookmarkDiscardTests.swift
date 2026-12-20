@@ -215,6 +215,23 @@ struct BookmarkDiscardTests {
         #expect(store.pageBookmarks.isEmpty)
     }
 
+    @Test("Nach einer zurückgenommenen Ersatzseite lässt sich das ursprüngliche Lesezeichen entfernen")
+    func originalRemovedAfterReplacement() throws {
+        let workspace = try Workspace()
+        let store = workspace.openStore()
+        Self.toggle(3, in: store)
+        store.rotateCurrentPage(clockwise: true)
+        Self.delete(3, in: store)
+        Self.addPageAtEnd(of: store)
+        Self.toggle(3, in: store)
+        #expect(store.undoLastChange())
+        #expect(store.undoLastChange())
+        #expect(store.pageBookmarks.map(\.pageIndex) == [3])
+        Self.toggle(3, in: store)
+        #expect(store.confirmClosingDocumentWindow())
+        #expect(store.pageBookmarks.isEmpty)
+    }
+
     @Test("Ersatzseite mit Lesezeichen verdrängt das der Datei nicht", arguments: [false, true])
     func replacementPageBroughtBack(withRedo: Bool) throws {
         let workspace = try Workspace()
@@ -234,30 +251,61 @@ struct BookmarkDiscardTests {
         #expect(store.pageBookmarks.map(\.pageIndex) == [0, 3])
     }
 
-    @Test("Auf einer verrutschten Seite gesetzt: nach Verwerfen auf derselben Seite, nach Speichern an der neuen Stelle")
-    func bookmarkOnShiftedPage() throws {
+    @Test("Nach verrutschten Seiten von Hand entfernt: genau dieses Lesezeichen bleibt weg", arguments: [false, true])
+    func removedOnShiftedPages(reopened: Bool) throws {
         let workspace = try Workspace()
-        for saving in [false, true] {
-            let store = workspace.openStore()
-            Self.delete(0, in: store)
-            Self.toggle(2, in: store)
-            if saving { #expect(store.saveDocument()) }
-            #expect(store.confirmClosingDocumentWindow())
-            #expect(store.pageBookmarks.map(\.pageIndex) == [saving ? 2 : 3])
-            if !saving { Self.toggle(3, in: store) }
-        }
+        var store = workspace.openStore()
+        Self.toggle(1, 2, in: store)
+        if reopened { store = workspace.openStore() }
+        Self.delete(0, in: store)
+        Self.toggle(1, in: store)
+        #expect(store.confirmClosingDocumentWindow())
+        #expect(store.pageBookmarks.map(\.pageIndex) == [2])
     }
 
-    @Test("Auf einer verrutschten Seite gesetzt, dann alles zurückgenommen: folgt seiner Seite")
-    func shiftedBookmarkAfterUndo() throws {
+    @Test("Nach verrutschten Seiten gesetzt und entfernt: die übrigen bleiben")
+    func toggledOnShiftedPages() throws {
         let workspace = try Workspace()
+        Self.toggle(1, in: workspace.openStore())
         let store = workspace.openStore()
         Self.delete(0, in: store)
-        Self.toggle(2, in: store)
+        Self.toggle(0, 0, in: store)
+        #expect(store.confirmClosingDocumentWindow())
+        #expect(store.pageBookmarks.map(\.pageIndex) == [1])
+    }
+
+    @Test("Neue Seite mit Lesezeichen: zurückgenommen, wiederholt und gespeichert")
+    func newPageUndoneRedoneAndSaved() throws {
+        let workspace = try Workspace()
+        let store = workspace.openStore()
+        store.goToPage(0)
+        store.addBlankPage()
+        Self.toggle(1, in: store)
+        #expect(workspace.bookmarksAfterRestart().isEmpty)
         #expect(store.undoLastChange())
-        #expect(!store.isDirty)
-        #expect(store.pageBookmarks.map(\.pageIndex) == [3])
-        #expect(workspace.bookmarksAfterRestart() == [3])
+        #expect(store.redoLastChange())
+        #expect(store.pageBookmarks.map(\.pageIndex) == [1])
+        #expect(store.saveDocument())
+        #expect(workspace.bookmarksAfterRestart() == [1])
+    }
+
+    @Test("Wiederherstellen überschreibt keine neueren Lesezeichen des Originals")
+    func recoveryKeepsNewerBookmarks() throws {
+        let workspace = try Workspace()
+        let root = workspace.directory.appendingPathComponent("Recovery", isDirectory: true)
+        do {
+            let store = workspace.storeWithDeletedPage(recovery: RecoveryStore(rootDirectory: root))
+            Self.addPageAtEnd(of: store)
+            Self.addPageAtEnd(of: store)
+            Self.toggle(4, in: store)
+            #expect(store.backUpUnsavedChanges())
+        }
+        Self.toggle(0, 1, in: workspace.openStore())
+
+        let store = PDFDocumentStore(preferences: workspace.preferences, recovery: RecoveryStore(rootDirectory: root))
+        #expect(store.offerRecovery { _ in .restore })
+        #expect(store.saveDocument(as: workspace.url))
+        #expect(store.pageBookmarks.map(\.pageIndex) == [1, 4])
     }
 
     @Test("Selbst gesetzte und entfernte Lesezeichen bleiben auch nach Verwerfen")
