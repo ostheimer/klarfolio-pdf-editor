@@ -343,7 +343,7 @@ private struct StatusBarView: View {
     }
 }
 
-private struct DocumentWindowObserver: NSViewRepresentable {
+struct DocumentWindowObserver: NSViewRepresentable {
     @ObservedObject var store: PDFDocumentStore
 
     func makeCoordinator() -> Coordinator {
@@ -418,10 +418,8 @@ private struct DocumentWindowObserver: NSViewRepresentable {
                 return false
             }
 
-            if let appDelegate = NSApp.delegate as? AppDelegate {
-                return appDelegate.shouldCloseDocumentWindow()
-            }
-
+            // Ask the store directly: under `@NSApplicationDelegateAdaptor`,
+            // `NSApp.delegate` is SwiftUI's own delegate, not `AppDelegate`.
             return store?.confirmDiscardingUnsavedChanges() ?? true
         }
 

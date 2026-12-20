@@ -15,6 +15,8 @@ public enum PDFTestFixture: String, CaseIterable, Sendable {
     case signed = "fixture-signed"
     case emptySignature = "fixture-empty-signature"
     case signaturePlaceholder = "fixture-signature-placeholder"
+    case largeDocument = "fixture-large-600-pages"
+    case formHeavy = "fixture-form-600-fields"
 
     public var url: URL {
         guard let resourceURL = Bundle.module.url(forResource: rawValue, withExtension: "pdf") else {

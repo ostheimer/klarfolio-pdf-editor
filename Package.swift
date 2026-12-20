@@ -29,7 +29,9 @@ let package = Package(
                 .copy("fixture-comment-only.pdf"),
                 .copy("fixture-signed.pdf"),
                 .copy("fixture-empty-signature.pdf"),
-                .copy("fixture-signature-placeholder.pdf")
+                .copy("fixture-signature-placeholder.pdf"),
+                .copy("fixture-large-600-pages.pdf"),
+                .copy("fixture-form-600-fields.pdf")
             ]
         ),
         .executableTarget(
