@@ -34,9 +34,10 @@ Projekt nicht gearbeitet. Überschneidungen mit anderen Projekten werden über e
 
 ## CI und Deploy
 
-- `.github/workflows/macos-ci.yml` läuft bei jedem Push auf `main`, jedem Pull Request und manuell, ohne
-  Pfadfilter, auf `macos-15` (Xcode 16.4) und `macos-26` (Xcode 26.6): Debug- und Release-Build, `swift test`,
-  Shell-Syntax, Entitlements (App-Sandbox und `files.user-selected.read-write` müssen `true` sein), Website-Prüfung,
+- Der Workflow „macOS CI“ (`.github/workflows/macos-ci.yml`) ist aus Kostengründen abgeschaltet: Pushes und Pull
+  Requests starten keine Prüfung. Nicht ohne Auftrag einschalten, sondern seine Schritte vor jedem Merge lokal
+  ausführen. Eingeschaltet liefe er bei jedem Push auf `main`, jedem Pull Request und manuell, ohne Pfadfilter,
+  auf `macos-15` (Xcode 16.4) und `macos-26` (Xcode 26.6): Debug- und Release-Build, `swift test`, Shell-Syntax, Entitlements (App-Sandbox und `files.user-selected.read-write` müssen `true` sein), Website-Prüfung,
   unsigniertes App-Bundle mit Info.plist-Prüfung (Bundle-ID, Mindestversion 14.0, PDF-Dokumenttyp, automatische
   und plötzliche Beendigung aus), UI-Smoke.
 - Es gibt keinen Deploy: weder die App noch die Website werden von einem Workflow veröffentlicht oder hochgeladen.

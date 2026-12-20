@@ -12,6 +12,7 @@ Diese Datei dokumentiert den aktuellen Funktionsumfang aus Nutzersicht.
 | Speichern | Umgesetzt | Speichert Änderungen in die aktuelle Datei. |
 | Sichern unter | Umgesetzt | Speichert das PDF an einem neuen Speicherort. |
 | Sicherer Dokumentwechsel | Umgesetzt | Fragt vor Neu, Öffnen, Finder-Öffnen, Fensterschließen und App-Beenden nach `Speichern`, `Verwerfen` oder `Abbrechen`, falls ungespeicherte Änderungen vorliegen; abgebrochene und ungültige Öffnungen erhalten Dokument und Arbeitsmodus. |
+| Rückgängig und Wiederholen | Umgesetzt | `⌘Z` und `⇧⌘Z` im Menü `Bearbeiten` nehmen Änderungen an Seiten, Anmerkungen, Formularfeldern und Zuschnitt zurück oder stellen sie wieder her; der Menüeintrag nennt die Aktion. Der Verlauf gilt für das geöffnete Dokument und bleibt beim Speichern erhalten. |
 | Ungespeichert-Status | Umgesetzt | Kennzeichnet das macOS-Fenster bei offenen Änderungen; im Bearbeitungsmodus erscheint zusätzlich die Statusleiste. |
 
 ## Lesen und Ansicht

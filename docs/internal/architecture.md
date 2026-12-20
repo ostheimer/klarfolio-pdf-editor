@@ -43,6 +43,8 @@ Das Run-Skript baut das SwiftPM-Executable, legt ein lokales `.app`-Bundle unter
 | `PDFCanvasView.swift` | `NSViewRepresentable` für `PDFView`, PDFKit-Benachrichtigungen, native Dateidrops und Anmerkungsinteraktionen ausschließlich im Bearbeitungsmodus. |
 | `PrivacyNoticeView.swift` | Direkt in der App erreichbare Zusammenfassung der lokalen Datenverarbeitung. |
 | `PDFDocumentStore.swift` | Deterministischer Lesemodus, vorhandene PDF-Outlines, lokal dokumentgetrennte Lesezeichen/Leseposition, expliziter Bearbeitungswechsel, zentraler Dokumentenschutz, nachvollziehbare Formularbearbeitung, erfolgsbasierte Speicherung, Seitenaktionen, Suche, Zoom und Annotationen. |
+| `PDFChangeHistory.swift` | Schritte des offenen Dokuments für Rückgängig und Wiederholen samt gespeichertem Stand. |
+| `UndoMenuModel.swift` | Entscheidet, ob `⌘Z`/`⇧⌘Z` auf getippten Text oder auf das PDF wirken, und liefert die Menünamen. |
 | `PDFModels.swift` | UI-Enums für Arbeitsmodus, Seitenleistenbereiche, Werkzeuge, Farben und Layouts. |
 | `PDFFormModels.swift` | Stabile, überprüfbare Modelle vorhandener PDF-Textfelder und Checkboxen mit Feldidentität, Seite, Wert, Schreibschutz und Zeichenlimit. |
 | `PDFReadingNavigationModels.swift` | Verschachtelte PDF-Outline-Einträge und lokal serialisierbare persönliche Seiten-Lesezeichen. |
@@ -72,6 +74,16 @@ Das Run-Skript baut das SwiftPM-Executable, legt ein lokales `.app`-Bundle unter
 12. PDFView-Seitenänderungen aktualisieren die Leseposition unter `at.ostheimer.klarfoliopdf.readingPosition.<sha256>`; persönliche Lesezeichen liegen separat unter `at.ostheimer.klarfoliopdf.pageBookmarks.<sha256>`. Weder Schlüssel noch Werte enthalten Klartext-Dateipfade oder PDF-Inhalte.
 
 ## Aktuelle technische Grenzen
+
+### Rückgängig und Wiederholen (#32)
+
+`PDFChangeHistory` hält je Schritt nur die Gegenrichtung (`PDFEdit`) mit Verweisen auf die lebenden Seiten und Anmerkungen, nie eine Kopie des Dokuments. Jede neue Aktion, die das PDF verändert, muss über `record(...)`, `changeAnnotations(...)` oder `changeFormField(...)` laufen; sonst passt der Verlauf nicht mehr. `undoLastChange()` und `redoLastChange()` verlangen dieselbe Berechtigung (`canPerform`) wie die ursprüngliche Aktion. `isDirty` ergibt sich aus dem Vergleich mit dem zuletzt gespeicherten Schritt, deshalb stimmen Anzeige, Schließschutz und Sicherung auch nach Rückgängig. Ein Dokumentwechsel leert den Verlauf. Tippen in einem Formularfeld und ein Ziehvorgang sind je ein Schritt.
+
+`UndoMenuModel` gibt dem Text-Verlauf des fokussierten Felds Vorrang. Nach jeder anderen Änderung am PDF, nach Rückgängig/Wiederholen und nach dem Speichern wird dieser Verlauf geleert, damit `⌘Z` immer die jüngste Änderung trifft. AppKit verbucht Werte, die die App selbst in ein fokussiertes Feld schreibt, sonst als Tippen.
+
+Gemessen am 20.12.2026 auf macOS 26.7.3 (Debug-Build, `PDFPerformanceTests`): 600 Seiten, 100 gemischte Schritte zurück in rund 0,4 s und wieder vor in rund 0,5 s, etwa 5 MB mehr Speicher; 300 Formularfelder zurück in rund 1,4 s.
+
+In einer offenen Ansicht umrandet PDFKit eine entfernte und wieder eingefügte Notiz hauchdünn. Die gespeicherte Datei ist davon nicht betroffen.
 
 ### Geschützte PDFs (#22)
 

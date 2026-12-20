@@ -223,6 +223,7 @@ struct UndoRedoTests {
         // Nach dem Speichern beginnt ein neuer Schritt.
         #expect(store.saveDocument())
         #expect(store.updateFormTextField(field.id, value: "Annas"))
+        #expect(store.isDirty)
         #expect(store.updateFormTextField(field.id, value: "Anna"))
         #expect(!store.isDirty)
         #expect(store.updateFormTextField(field.id, value: "Annab"))
@@ -232,6 +233,15 @@ struct UndoRedoTests {
         #expect(store.undoLastChange())
         #expect(store.formFields.first { $0.id == field.id }?.textValue == start)
         #expect(store.isDirty)
+
+        // Auch wenn ohne Unterbrechung weitergetippt wird.
+        #expect(store.updateFormTextField(field.id, value: "B"))
+        #expect(store.saveDocument())
+        #expect(store.updateFormTextField(field.id, value: "Be"))
+        #expect(store.isDirty)
+        #expect(store.undoLastChange())
+        #expect(store.formFields.first { $0.id == field.id }?.textValue == "B")
+        #expect(!store.isDirty)
     }
 
     @Test("Ein Ziehvorgang ist ein Schritt, zwei Ziehvorgänge sind zwei")

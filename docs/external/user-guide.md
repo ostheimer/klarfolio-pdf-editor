@@ -98,6 +98,16 @@ Das Suchfeld in der Werkzeugleiste ist im Bearbeitungsmodus sichtbar und sucht i
 
 Hinweis: Gescannte PDFs ohne eingebetteten Text benötigen OCR, bevor sie zuverlässig durchsucht werden können. OCR ist aktuell noch nicht implementiert.
 
+## Rückgängig und Wiederholen
+
+`Bearbeiten` > `Rückgängig` (`⌘Z`) nimmt die letzte Änderung am PDF zurück, `Wiederholen` (`⇧⌘Z`) stellt sie wieder her. Der Menüeintrag nennt die Aktion, zum Beispiel `Rückgängig: Seite löschen`.
+
+- Das gilt für Seiten, Anmerkungen, Formularfelder und Zuschneiden. Wird eine gelöschte Seite zurückgeholt, kommen auch die internen Links auf diese Seite zurück.
+- Während du in einem Textfeld tippst, wirkt `⌘Z` zuerst auf den getippten Text.
+- Auch nach dem Speichern kannst du Änderungen zurücknehmen. Das Dokument gilt dann wieder als ungespeichert, bis du erneut speicherst.
+- Im Lesemodus und bei geschützten PDFs sind beide Einträge für das PDF ausgegraut.
+- Beim Öffnen eines anderen PDFs beginnt der Verlauf leer.
+
 ## PDF-Formulare ausfüllen
 
 Vorhandene PDF-Formulare können auf dem Mac sicher ausgefüllt werden:
