@@ -546,6 +546,60 @@ func terminate(_ application: NSRunningApplication) throws {
     }
 }
 
+func windowCount(of application: NSRunningApplication) -> Int {
+    childElements(
+        AXUIElementCreateApplication(application.processIdentifier),
+        attribute: kAXWindowsAttribute
+    ).count
+}
+
+/// The app keeps running without a window, so the discarded changes must be
+/// gone from the shared document, not only from the closed window.
+func discardByClosingAndExpectSavedState(
+    openingWindowWith unreadablePDFURL: URL,
+    in application: NSRunningApplication
+) throws {
+    try pressWorkspaceToggle(in: application)
+    try expectEditingMode(in: application)
+    try pressButton(titled: "Textfeld", in: application)
+    try awaitCondition("the annotation to mark the PDF as unsaved before closing") {
+        snapshot(for: application).contains { visibleText(of: $0) == "Ungespeichert" }
+    }
+
+    let windowsBeforeClosing = windowCount(of: application)
+    try pressCommandShortcut(keyCode: 13, description: "Command-W before Discard", in: application)
+    try expectUnsavedChangesAlert(in: application)
+    try pressSafetyAction("documentSafety.discard", in: application)
+    try awaitCondition("Discard to close the document window") {
+        windowCount(of: application) < windowsBeforeClosing
+    }
+
+    // macOS may have restored further windows on the same document. They are
+    // clean now and must close without another question.
+    while windowCount(of: application) > 0 {
+        let remainingWindows = windowCount(of: application)
+        try pressCommandShortcut(keyCode: 13, description: "Command-W after Discard", in: application)
+        try awaitCondition("a clean window to close without a question") {
+            windowCount(of: application) < remainingWindows
+        }
+    }
+    try check(!application.isTerminated, "closing the last window unexpectedly quit the app")
+
+    // An unreadable PDF opens a new window but replaces nothing, so the window
+    // shows exactly what the app kept after Discard.
+    try openFixture(unreadablePDFURL)
+    try awaitCondition("a new document window with the saved PDF") {
+        snapshot(for: application).contains {
+            visibleText(of: $0).contains(fixtureURL.lastPathComponent)
+        }
+    }
+    try expectReadingMode(in: application)
+    try check(
+        element(named: "documentEditedIndicator", in: application) == nil,
+        "a new window still shows the discarded changes as unsaved"
+    )
+}
+
 guard CGSessionCopyCurrentDictionary() != nil else {
     unavailable("no graphical macOS login session")
 }
@@ -831,6 +885,13 @@ do {
     )
     try expectReadingMode(in: application)
     print("PASS explicitly discarding changes reopens the original PDF in reading mode without modifying it")
+
+    try discardByClosingAndExpectSavedState(openingWindowWith: unreadablePDFURL, in: application)
+    try check(
+        try Data(contentsOf: fixtureURL) == originalFixtureData,
+        "closing with Discard unexpectedly modified the versioned source fixture"
+    )
+    print("PASS closing with Discard drops the changes: a new window shows the saved PDF without asking again")
 
     try pressWorkspaceToggle(in: application)
     try expectEditingMode(in: application)
