@@ -884,6 +884,7 @@ final class PDFDocumentStore: ObservableObject {
               session.page.bounds(for: .cropBox) == session.originalCrop,
               session.geometry.isValid(crop), crop != session.originalCrop else { return false }
         session.page.setBounds(crop, for: .cropBox)
+        keepViewAliveForDeferredLayout()
         // PDFKit must recalculate page layout after box changes; retain page identity,
         // annotations, outline destinations and the user's current page.
         pdfView?.layoutDocumentView()
@@ -906,7 +907,18 @@ final class PDFDocumentStore: ObservableObject {
         let delta = clockwise ? 90 : -90
         let rotation = (page.rotation + delta + 360) % 360
         page.rotation = rotation
+        keepViewAliveForDeferredLayout()
         markChanged("Seite gedreht")
+    }
+
+    /// Call right after changing a page's rotation or boxes. PDFKit then lays
+    /// the view out again in a later main queue block and crashes there if the
+    /// view lost its last reference on a background thread in between, for
+    /// example one that was still rendering tiles (#40). This block is queued
+    /// behind PDFKit's and keeps the view until that layout is done.
+    private func keepViewAliveForDeferredLayout() {
+        guard let pdfView else { return }
+        DispatchQueue.main.async { withExtendedLifetime(pdfView) {} }
     }
 
     func moveCurrentPage(by offset: Int) {
