@@ -976,8 +976,10 @@ func reopenFromDock(documentAt documentURL: URL, in application: NSRunningApplic
     try expectOneWindow(after: "a Dock click with a minimized window")
 
     let finder = try NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first.unwrap("the Finder")
-    _ = finder.activate(options: [])
-    try awaitCondition("another app in front") { !application.isActive }
+    try awaitCondition("another app in front") {
+        _ = finder.activate(options: [])
+        return !application.isActive
+    }
     try clickDockIcon(of: application)
     try awaitCondition("the Dock click to bring the app to the front") { application.isActive }
     try expectOneWindow(after: "a Dock click with a window")
@@ -985,9 +987,11 @@ func reopenFromDock(documentAt documentURL: URL, in application: NSRunningApplic
 
     // Issue #26: a PDF from the Finder must still open only one window.
     try closeEveryWindow()
+    pause(for: 0.6) // external-open deduplication interval
     try openFixture(documentURL)
-    try expectOneWindow(after: "opening a PDF without a window")
-    print("PASS a PDF opened without a window still gets exactly one")
+    try clickDockIcon(of: application)
+    try expectOneWindow(after: "opening a PDF without a window, then a Dock click")
+    print("PASS a PDF opened without a window still gets exactly one, even with a Dock click")
 }
 
 /// Deletes the bookmarked last page and discards that on every way out. The

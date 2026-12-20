@@ -61,9 +61,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowPresentationRequestedAt: Date?
     private let windowPresentationRequestLifetime: TimeInterval = 5
     private let windowPresentationAttempts = 10
-    /// Set while a window requested by a Dock click has not appeared yet, so
-    /// a second click does not request another one.
-    private var reopenRequestedAt: Date?
+    /// Set until a requested window is on screen, so that neither a second
+    /// Dock click nor a PDF from the Finder requests another one meanwhile.
+    private var newWindowRequestedAt: Date?
+    private var isWaitingForNewWindow: Bool {
+        newWindowRequestedAt.map { Date().timeIntervalSince($0) < windowPresentationRequestLifetime } ?? false
+    }
     private var mainWindowOpener: (() -> Void)?
     private let schedulePresentation: (@escaping @MainActor () -> Void) -> Void
     private let scheduleRecoveryOffer: (@escaping @MainActor () -> Void) -> Void
@@ -101,7 +104,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func register(documentStore: PDFDocumentStore) {
         self.documentStore = documentStore
-        reopenRequestedAt = nil
 
         if let pendingOpenURL {
             self.pendingOpenURL = nil
@@ -114,6 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if Date().timeIntervalSince(requestedAt) < windowPresentationRequestLifetime {
                 presentWindowWhenItExists()
             }
+        } else if newWindowRequestedAt != nil {
+            finishRequestWhenWindowExists()
         }
 
         offerRecoveryOnce()
@@ -153,6 +157,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !windowPresenter.presentDocumentWindow(openingNewWindowIfNeeded: false),
                attempt < self.windowPresentationAttempts {
                 self.presentWindowWhenItExists(attempt: attempt + 1)
+            } else {
+                self.newWindowRequestedAt = nil
+            }
+        }
+    }
+
+    /// The same wait for a window that keeps its size and place.
+    private func finishRequestWhenWindowExists(attempt: Int = 1) {
+        schedulePresentation { [weak self] in
+            guard let self, let windowPresenter = self.windowPresenter else { return }
+            if !windowPresenter.hasDocumentWindow(), attempt < self.windowPresentationAttempts {
+                self.finishRequestWhenWindowExists(attempt: attempt + 1)
+            } else {
+                self.newWindowRequestedAt = nil
             }
         }
     }
@@ -163,16 +181,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Dock click, or `open` without a file. SwiftUI opens no window here,
     /// because the window group takes no external events (issue #26). With a
-    /// window, macOS itself brings it to the front or back from the Dock.
+    /// document window, macOS itself brings it to the front or back from the
+    /// Dock. `hasVisibleWindows` also counts the privacy notice, so it does
+    /// not decide.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        guard !hasVisibleWindows, let windowPresenter, let mainWindowOpener,
+        // A question is open and comes to the front; no window behind it.
+        guard sender.modalWindow == nil, let windowPresenter, let mainWindowOpener,
               !windowPresenter.hasDocumentWindow() else { return true }
-        if let reopenRequestedAt,
-           Date().timeIntervalSince(reopenRequestedAt) < windowPresentationRequestLifetime {
-            return false
-        }
+        guard !isWaitingForNewWindow else { return false }
         // First, because the window can appear and register synchronously.
-        reopenRequestedAt = Date()
+        newWindowRequestedAt = Date()
         mainWindowOpener()
         return false
     }
@@ -249,7 +267,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // presentation first and clear it when the window already existed.
         if presentingWindow, let windowPresenter {
             windowPresentationRequestedAt = Date()
-            if windowPresenter.presentDocumentWindow(openingNewWindowIfNeeded: true) {
+            let opensNewWindow = !isWaitingForNewWindow
+            if opensNewWindow, !windowPresenter.hasDocumentWindow() {
+                newWindowRequestedAt = Date()
+            }
+            if windowPresenter.presentDocumentWindow(openingNewWindowIfNeeded: opensNewWindow) {
                 windowPresentationRequestedAt = nil
             }
         }
