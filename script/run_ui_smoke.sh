@@ -797,6 +797,33 @@ func verifyUndoAndRedo(pagesAt pagesURL: URL, formAt formURL: URL, in applicatio
     try check(try formTextValue(in: application) == typedBefore, "Command-Z changed the text instead of the checkbox")
     try pressUndo(in: application)
     try expectSaveState("Gespeichert", in: application)
+
+    // Undo goes past the typing without leaving the field: redo brings back
+    // the rotation first and then the text.
+    try pressButton(titled: "Rechts drehen", in: application)
+    try expectUndoMenu(undo: "Seite drehen", redo: nil, in: application)
+    let beforeTyping = try formTextValue(in: application)
+    try typeText("Wort", in: application)
+    try expectUndoMenu(undo: "Texteingabe", redo: nil, in: application)
+    let afterTyping = try formTextValue(in: application)
+    try check(afterTyping != beforeTyping, "typing after the rotation did not reach the form field")
+    try pressUndo(in: application)
+    try expectUndoMenu(undo: "Seite drehen", redo: "Texteingabe", in: application)
+    try check(try formTextValue(in: application) == beforeTyping, "Command-Z did not take back the typing")
+    try expectSaveState("Ungespeichert", in: application)
+    try pressUndo(in: application)
+    try expectUndoMenu(undo: nil, redo: "Seite drehen", in: application)
+    try expectSaveState("Gespeichert", in: application)
+    try pressRedo(in: application)
+    try expectUndoMenu(undo: "Seite drehen", redo: "Formularfeld ausfüllen", in: application)
+    try check(try formTextValue(in: application) == beforeTyping, "Shift-Command-Z brought the text back too early")
+    try pressRedo(in: application)
+    try expectUndoMenu(undo: "Formularfeld ausfüllen", redo: nil, in: application)
+    try check(try formTextValue(in: application) == afterTyping, "Shift-Command-Z lost the typed text")
+    try expectSaveState("Ungespeichert", in: application)
+    try pressUndo(in: application)
+    try pressUndo(in: application)
+    try expectSaveState("Gespeichert", in: application)
     print("PASS Command-Z and Shift-Command-Z work for typing, form fields, and checkboxes")
 }
 

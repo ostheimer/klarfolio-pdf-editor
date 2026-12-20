@@ -70,6 +70,15 @@ enum PDFEdit {
         }
     }
 
+    /// The way from the end of this step to the end of `other`, which changed
+    /// the same form fields.
+    func remainder(to other: PDFEdit) -> PDFEdit? {
+        guard case let .formValues(own) = self, case let .formValues(others) = other else { return nil }
+        return .formValues(zip(own, others).map {
+            PDFFormValueChange(annotation: $0.annotation, before: $0.after, after: $1.after)
+        })
+    }
+
     /// True when a merged step ends where it began.
     var hasNoEffect: Bool {
         switch self {
@@ -95,6 +104,8 @@ struct PDFChangeHistory {
         let pageIndexBefore: Int
         /// Bookmarks that lost their page through this step or its undo.
         var droppedBookmarks: [PDFPageBookmark] = []
+        /// All that was typed, while the text field has taken back a part.
+        var typed: PDFEdit?
     }
 
     private(set) var undoStack: [Change] = []
@@ -116,6 +127,12 @@ struct PDFChangeHistory {
 
     /// The next change starts a new step, so the saved state stays reachable.
     mutating func markSaved() {
+        if let last = undoStack.last, let typed = last.typed {
+            undoStack[undoStack.count - 1].typed = nil
+            if let rest = last.edit.remainder(to: typed), !rest.hasNoEffect {
+                redoStack = [Change(name: last.name, edit: rest, pageIndexBefore: last.pageIndexBefore)]
+            }
+        }
         savedState = currentState
         mergeableChange = nil
     }
@@ -123,19 +140,36 @@ struct PDFChangeHistory {
     /// With `merging`, a change that continues the last step extends it. If
     /// that leads back to where the step began, the step is dropped and
     /// returned, so that the caller can restore its beginning exactly.
-    mutating func record(_ edit: PDFEdit, name: String, pageIndexBefore: Int, merging: Bool = false) -> PDFEdit? {
+    ///
+    /// `replayingTyping` means that the text field itself undid or redid
+    /// typing. What it takes back stays here for redo, because the text field
+    /// forgets it as soon as undo goes on to the PDF.
+    mutating func record(
+        _ edit: PDFEdit, name: String, pageIndexBefore: Int, merging: Bool = false, replayingTyping: Bool = false
+    ) -> PDFEdit? {
+        let undoneTyping = replayingTyping ? redoStack.last?.edit : nil
         redoStack = []
         if merging, let last = undoStack.last, last.id == mergeableChange,
            let merged = last.edit.merged(with: edit) {
+            let typed = replayingTyping ? last.typed ?? last.edit : nil
             guard !merged.hasNoEffect else {
                 undoStack.removeLast()
                 mergeableChange = nil
+                if let typed {
+                    var undone = last
+                    undone.edit = typed
+                    undone.typed = nil
+                    redoStack = [undone]
+                }
                 return merged
             }
             undoStack[undoStack.count - 1].edit = merged
+            undoStack[undoStack.count - 1].typed = typed
             return nil
         }
-        let change = Change(name: name, edit: edit, pageIndexBefore: pageIndexBefore)
+        if !undoStack.isEmpty { undoStack[undoStack.count - 1].typed = nil }
+        var change = Change(name: name, edit: edit, pageIndexBefore: pageIndexBefore)
+        if let undoneTyping, undoneTyping.merged(with: edit) != nil { change.typed = undoneTyping }
         undoStack.append(change)
         mergeableChange = change.id
         return nil
@@ -148,6 +182,8 @@ struct PDFChangeHistory {
 
     mutating func finishUndo(droppedBookmarks: [PDFPageBookmark]) {
         guard var change = undoStack.popLast() else { return }
+        if let typed = change.typed { change.edit = typed }
+        change.typed = nil
         change.droppedBookmarks = droppedBookmarks
         redoStack.append(change)
         mergeableChange = nil

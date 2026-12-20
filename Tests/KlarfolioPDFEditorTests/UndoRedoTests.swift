@@ -244,6 +244,80 @@ struct UndoRedoTests {
         #expect(!store.isDirty)
     }
 
+    @Test("Vom Textfeld zurückgenommener Text lässt sich auch danach wiederholen")
+    func typingSurvivesFurtherUndo() throws {
+        let workspace = try Workspace()
+        let store = workspace.store
+        let field = try #require(store.formFields.first { $0.kind == .text })
+        let start = field.textValue
+        func value() -> String? { store.formFields.first { $0.id == field.id }?.textValue }
+        func type(_ text: String) { #expect(store.updateFormTextField(field.id, value: text)) }
+        /// Wie ⌘Z oder ⇧⌘Z im Textfeld selbst.
+        func replay(_ text: String) { store.replayTyping { type(text) } }
+
+        store.rotateCurrentPage(clockwise: true)
+        type("Eins")
+        type("Eins zwei")
+        replay("Eins")
+        replay(start)
+        #expect(store.undoName == "Seite drehen")
+        #expect(store.undoLastChange())
+        #expect(!store.isDirty)
+        #expect(!store.backUpUnsavedChanges())
+        #expect(store.redoLastChange())
+        #expect(value() == start)
+        #expect(store.redoName == "Formularfeld ausfüllen")
+        #expect(store.redoLastChange())
+        #expect(value() == "Eins zwei")
+        #expect(store.isDirty)
+        #expect(store.backUpUnsavedChanges())
+        #expect(store.redoName == nil)
+
+        // Das Textfeld wiederholt selbst einen Teil, dann geht es am PDF weiter.
+        #expect(store.undoLastChange())
+        type("Eins")
+        type("Eins zwei")
+        replay(start)
+        replay("Eins")
+        #expect(store.redoName == nil)
+        #expect(store.undoLastChange())
+        #expect(value() == start)
+        #expect(store.redoLastChange())
+        #expect(value() == "Eins zwei")
+
+        // Speichern, während ein Teil zurückgenommen ist.
+        #expect(store.undoLastChange())
+        type("Eins")
+        type("Eins zwei")
+        replay("Eins")
+        #expect(store.saveDocument())
+        #expect(!store.isDirty)
+        #expect(store.redoLastChange())
+        #expect(value() == "Eins zwei")
+        #expect(store.isDirty)
+        #expect(store.undoLastChange())
+        #expect(value() == "Eins")
+        #expect(!store.isDirty)
+
+        // Eine neue Änderung verwirft das Zurückgenommene.
+        type("Eins drei")
+        type("Eins drei vier")
+        replay("Eins drei")
+        store.rotateCurrentPage(clockwise: true)
+        #expect(store.undoLastChange())
+        #expect(store.undoLastChange())
+        #expect(value() == "Eins")
+        #expect(store.redoLastChange())
+        #expect(value() == "Eins drei")
+
+        // Von Hand bis zum Anfang gelöscht: nichts zu wiederholen.
+        #expect(store.undoLastChange())
+        type("Einsa")
+        type("Eins")
+        #expect(store.redoName == nil)
+        #expect(!store.isDirty)
+    }
+
     @Test("Ein Ziehvorgang ist ein Schritt, zwei Ziehvorgänge sind zwei")
     func draggingIsOneStep() throws {
         let workspace = try Workspace()
