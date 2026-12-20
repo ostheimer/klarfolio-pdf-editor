@@ -14,7 +14,7 @@ struct PDFViewLifetimeTests {
     /// Ansicht fest, ein Testfall dafür würde den Schutz nicht prüfen.
     @Test("Nach dem Drehen lebt die Ansicht, bis PDFKit sie neu ausgelegt hat")
     func viewOutlivesDeferredLayout() async throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         #expect(store.loadDocument(from: PDFTestFixture.searchableThreePages.url))
         store.setWorkspaceMode(.editing)
 

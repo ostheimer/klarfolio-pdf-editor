@@ -21,9 +21,7 @@ struct PDFDocumentStoreTests {
     @Test("Die App startet ohne gespeicherte Einstellung im Lesemodus")
     @MainActor
     func freshWorkspaceDefaultsToReadingMode() throws {
-        let suiteName = "KlarfolioWorkspaceModeTests-\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
 
         let store = PDFDocumentStore(preferences: preferences)
 
@@ -34,9 +32,7 @@ struct PDFDocumentStoreTests {
     @Test("Ein Neustart beginnt auch nach aktivierter Bearbeitung wieder im Lesemodus")
     @MainActor
     func workspaceModeAlwaysReturnsToReadingAfterRestart() throws {
-        let suiteName = "KlarfolioWorkspaceModeTests-\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
 
         let firstStore = PDFDocumentStore(preferences: preferences)
         firstStore.toggleWorkspaceMode()
@@ -59,9 +55,7 @@ struct PDFDocumentStoreTests {
     @Test("Ein früher gespeicherter Bearbeitungsmodus aktiviert beim Start keine Werkzeuge")
     @MainActor
     func legacyEditingPreferenceDoesNotOverrideReadingMode() throws {
-        let suiteName = "KlarfolioWorkspaceModeTests-\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         preferences.set(
             PDFWorkspaceMode.editing.rawValue,
             forKey: PDFDocumentStore.workspaceModeDefaultsKey
@@ -77,9 +71,7 @@ struct PDFDocumentStoreTests {
     @Test("Ungültige gespeicherte Arbeitsmodi fallen auf den Lesemodus zurück")
     @MainActor
     func invalidPersistedWorkspaceModeFallsBackToReading() throws {
-        let suiteName = "KlarfolioWorkspaceModeTests-\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         preferences.set("unsupported-mode", forKey: PDFDocumentStore.workspaceModeDefaultsKey)
 
         let store = PDFDocumentStore(preferences: preferences)
@@ -90,9 +82,7 @@ struct PDFDocumentStoreTests {
     @Test("Der Lesemodus beendet die Anmerkungsauswahl ohne das Dokument zu verändern")
     @MainActor
     func enteringReadingModeClearsSelectionWithoutChangingDocument() throws {
-        let suiteName = "KlarfolioWorkspaceModeTests-\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         store.setWorkspaceMode(.editing)
         store.createBlankDocument()
@@ -120,7 +110,7 @@ struct PDFDocumentStoreTests {
     @Test("Ein neues Dokument setzt den Dokumentzustand zurück")
     @MainActor
     func creatingBlankDocumentResetsDocumentState() {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.searchText = "vorher"
         store.searchResultCount = 3
         let originalRevision = store.revision
@@ -140,9 +130,7 @@ struct PDFDocumentStoreTests {
     @Test("Ein neu erstelltes PDF bleibt nach ausdrücklichem Umschalten bearbeitbar")
     @MainActor
     func creatingBlankDocumentCanExplicitlyEnterEditingMode() throws {
-        let suiteName = "KlarfolioWorkspaceModeTests-\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
 
         #expect(store.createBlankDocument())
@@ -158,7 +146,7 @@ struct PDFDocumentStoreTests {
     @Test("Seitenoperationen erhalten ein benutzbares Dokument")
     @MainActor
     func pageOperationsPreserveAUsableDocument() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.addBlankPage()
@@ -187,7 +175,7 @@ struct PDFDocumentStoreTests {
     @Test("Die letzte Seite kann nicht gelöscht werden")
     @MainActor
     func lastPageCannotBeDeleted() {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
 
@@ -200,7 +188,7 @@ struct PDFDocumentStoreTests {
     @Test("Anmerkungen können hinzugefügt und wieder entfernt werden")
     @MainActor
     func annotationLifecycle() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.fontSize = 19
@@ -239,9 +227,7 @@ struct PDFDocumentStoreTests {
         let validURL = temporaryDirectory.appendingPathComponent("Beispiel.pdf")
         #expect(PDFUtilities.blankDocument().write(to: validURL))
 
-        let suiteName = "KlarfolioWorkspaceModeTests-\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         store.setWorkspaceMode(.editing)
         store.selectedTool = .text
@@ -279,7 +265,7 @@ struct PDFDocumentStoreTests {
     @Test("Ungültige Seitennavigation verändert die Auswahl nicht")
     @MainActor
     func invalidPageNavigationKeepsCurrentPage() {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.addBlankPage()
@@ -294,7 +280,7 @@ struct PDFDocumentStoreTests {
     @Test("Seitenbereiche werden kopiert und extrahiert, ohne das Original zu verändern")
     @MainActor
     func copyingAndExtractingPagesPreservesOriginalDocument() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.addBlankPage()
@@ -323,7 +309,7 @@ struct PDFDocumentStoreTests {
     @Test("Dokumentteilung schreibt zwei gültige PDFs und weist ungültige Teilungen ab")
     @MainActor
     func splittingDocumentWritesExpectedParts() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.addBlankPage()
@@ -385,7 +371,7 @@ struct PDFDocumentStoreTests {
     @Test("Ausgewählte Anmerkungen können bearbeitet, begrenzt verschoben und gelöscht werden")
     @MainActor
     func selectedAnnotationLifecycle() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.addFreeTextAnnotation(text: "Vorher")
@@ -430,7 +416,7 @@ struct PDFDocumentStoreTests {
     @Test("Web- und Dokumentlinks werden validiert und korrekt angelegt")
     @MainActor
     func linkAnnotationsUseValidatedTargets() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.addBlankPage()
@@ -486,7 +472,7 @@ struct PDFDocumentStoreTests {
     @Test("Geteilte PDFs erhalten nur gültige, auf ihren Teil umgebogene Links")
     @MainActor
     func splitDocumentsPersistValidLinkTargets() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.addBlankPage()
@@ -543,7 +529,7 @@ struct PDFDocumentStoreTests {
     @Test("Annotation-Auswahl bleibt nach Seitenänderungen auf die richtige Seite bezogen")
     @MainActor
     func annotationSelectionTracksStructuralPageChanges() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.addBlankPage()
@@ -568,7 +554,7 @@ struct PDFDocumentStoreTests {
     @Test("Anmerkungsauswahl synchronisiert die aktuelle PDFView-Seite")
     @MainActor
     func selectingAnnotationSynchronizesPDFViewPage() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.addBlankPage()
@@ -597,7 +583,7 @@ struct PDFDocumentStoreTests {
     @Test("Ausgewählte Seitenlinks folgen verschobenen Zielseiten")
     @MainActor
     func selectedInternalLinkTracksPageMoves() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.addBlankPage()
@@ -625,7 +611,7 @@ struct PDFDocumentStoreTests {
     @Test("Beim Löschen einer Zielseite werden darauf gerichtete interne Links entfernt")
     @MainActor
     func deletingTargetPageRemovesInternalLinks() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.createBlankDocument()
         store.setWorkspaceMode(.editing)
         store.addBlankPage()

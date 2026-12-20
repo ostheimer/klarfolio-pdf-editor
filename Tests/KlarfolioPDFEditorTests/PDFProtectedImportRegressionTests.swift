@@ -13,7 +13,7 @@ struct PDFProtectedImportRegressionTests {
                               styleMask: [.titled], backing: .buffered, defer: false)
         let view = AnnotationEditingPDFView(frame: NSRect(x: 0, y: 0, width: 600, height: 850))
         window.contentView = view
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.loadDocument(from: PDFTestFixture.interactiveForm.url)
         store.setWorkspaceMode(.editing)
         store.selectedTool = tool
@@ -64,7 +64,7 @@ struct PDFProtectedImportRegressionTests {
         }
         let output = directory.appendingPathComponent("merged.pdf")
         try Data(contentsOf: PDFTestFixture.mergeTwoPages.url).write(to: output)
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         #expect(store.loadDocument(from: output))
         store.setWorkspaceMode(.editing)
         #expect(store.mergeDocuments(from: urls) == 4)
@@ -92,7 +92,7 @@ struct PDFProtectedImportRegressionTests {
         let previous = NSTextField(frame: NSRect(x: 10, y: 460, width: 100, height: 24))
         let next = NSTextField(frame: NSRect(x: 300, y: 460, width: 100, height: 24))
         let view = AnnotationEditingPDFView(frame: NSRect(x: 0, y: 0, width: 600, height: 430))
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.loadDocument(from: PDFTestFixture.interactiveForm.url)
         view.editingStore = store
         store.attach(pdfView: view)

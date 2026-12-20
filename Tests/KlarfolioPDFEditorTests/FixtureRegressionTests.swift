@@ -6,13 +6,6 @@ import Testing
 
 @Suite("Versionierte PDF-Testdateien")
 struct FixtureRegressionTests {
-    private func isolatedPreferences() throws -> (preferences: UserDefaults, suiteName: String) {
-        let suiteName = "KlarfolioFixtureRegressionTests.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        preferences.removePersistentDomain(forName: suiteName)
-        return (preferences, suiteName)
-    }
-
     @Test("Alle dokumentierten Testdateien werden im Ressourcen-Bundle bereitgestellt")
     func everyDocumentedFixtureIsBundled() throws {
         #expect(PDFTestFixture.allCases.count == 16)
@@ -29,8 +22,7 @@ struct FixtureRegressionTests {
     @Test("Die dreiseitige Fixture enthält genau zwei seitenübergreifende Suchtreffer")
     @MainActor
     func searchableFixtureCoversOpeningNavigationAndSearch() throws {
-        let (preferences, suiteName) = try isolatedPreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
 
         #expect(store.loadDocument(from: PDFTestFixture.searchableThreePages.url))
@@ -177,8 +169,7 @@ struct FixtureRegressionTests {
     @Test("Die ungültige PDF-Fixture wird ohne Verlust des offenen Dokuments abgewiesen")
     @MainActor
     func invalidFixtureCannotReplaceTheOpenDocument() throws {
-        let (preferences, suiteName) = try isolatedPreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: PDFTestFixture.searchableThreePages.url))
         let previousDocument = try #require(store.document)
@@ -195,8 +186,7 @@ struct FixtureRegressionTests {
     @Test("Extraktion aus der Textfixture erhält den Inhalt und verändert die Quelle nicht")
     @MainActor
     func fixtureExtractionPreservesSourceAndPageContent() throws {
-        let (preferences, suiteName) = try isolatedPreferences()
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences)
         #expect(store.loadDocument(from: PDFTestFixture.searchableThreePages.url))
         store.setWorkspaceMode(.editing)

@@ -164,9 +164,7 @@ struct PDFPerformanceTests {
         let copy = directory.appendingPathComponent("\(fixture.rawValue).pdf")
         try FileManager.default.copyItem(at: fixture.url, to: copy)
 
-        let suiteName = "at.ostheimer.klarfoliopdf.Performance.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
 
         let store = PDFDocumentStore(
             preferences: preferences,

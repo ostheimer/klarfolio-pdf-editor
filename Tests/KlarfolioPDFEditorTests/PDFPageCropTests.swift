@@ -128,7 +128,7 @@ struct PDFPageCropTests {
     @Test("Lesemodus und fehlendes Dokument sperren Zuschnitt und Rücksetzen")
     @MainActor
     func readingGuard() throws {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.setWorkspaceMode(.editing)
         #expect(store.beginPageCrop() == nil)
         #expect(store.loadDocument(from: PDFTestFixture.interactiveForm.url))
@@ -344,20 +344,9 @@ struct PDFPageCropTests {
 
     @MainActor
     private func makeStore(url: URL = PDFTestFixture.searchableThreePages.url) throws -> PDFDocumentStore {
-        let suite = "KlarfolioCropTests.\(UUID().uuidString)"
-        let preferences = try #require(CropTestPreferences(suite: suite))
-        let store = PDFDocumentStore(preferences: preferences)
+        let store = PDFDocumentStore(preferences: TestPreferences())
         #expect(store.loadDocument(from: url))
         store.setWorkspaceMode(.editing)
         return store
     }
-}
-
-private final class CropTestPreferences: UserDefaults, @unchecked Sendable {
-    let suite: String
-    init?(suite: String) {
-        self.suite = suite
-        super.init(suiteName: suite)
-    }
-    deinit { removePersistentDomain(forName: suite) }
 }

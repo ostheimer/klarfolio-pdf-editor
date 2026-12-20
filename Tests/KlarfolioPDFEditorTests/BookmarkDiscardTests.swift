@@ -12,20 +12,17 @@ struct BookmarkDiscardTests {
     private final class Workspace {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("KlarfolioBookmarks-\(UUID().uuidString)", isDirectory: true)
-        let suiteName = "at.ostheimer.klarfoliopdf.Bookmarks.\(UUID().uuidString)"
-        let preferences: UserDefaults
+        let preferences = TestPreferences()
         let url: URL
 
         init() throws {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-            preferences = try #require(UserDefaults(suiteName: suiteName))
             url = directory.appendingPathComponent("Vier-Seiten.pdf")
             try FileManager.default.copyItem(at: PDFTestFixture.outlinedFourPages.url, to: url)
         }
 
         deinit {
             try? FileManager.default.removeItem(at: directory)
-            preferences.removePersistentDomain(forName: suiteName)
         }
 
         /// Wie ein Neustart der App: neuer Store, gleiche Einstellungen.

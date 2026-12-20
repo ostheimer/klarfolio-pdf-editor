@@ -10,23 +10,21 @@ struct DocumentWindowCloseGuardTests {
     private func makeDirtyStore(
         decision: PDFDocumentStore.UnsavedChangesDecision,
         onQuestion: @escaping () -> Void
-    ) throws -> (PDFDocumentStore, UserDefaults, String) {
-        let suiteName = "at.ostheimer.klarfoliopdf.CloseGuard.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
+    ) -> PDFDocumentStore {
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences, unsavedChangesDecisionProvider: { _ in
             onQuestion()
             return decision
         })
         #expect(store.createBlankDocument())
         #expect(store.isDirty)
-        return (store, preferences, suiteName)
+        return store
     }
 
     @Test("Abbrechen hält das Fenster offen und fragt genau einmal")
     func cancelKeepsWindowOpen() throws {
         var questions = 0
-        let (store, preferences, suiteName) = try makeDirtyStore(decision: .cancel) { questions += 1 }
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let store = makeDirtyStore(decision: .cancel) { questions += 1 }
         let coordinator = DocumentWindowObserver.Coordinator(store: store)
 
         #expect(!coordinator.windowShouldClose(NSWindow()))
@@ -37,8 +35,7 @@ struct DocumentWindowCloseGuardTests {
     @Test("Verwerfen erlaubt das Schließen")
     func discardAllowsClosing() throws {
         var questions = 0
-        let (store, preferences, suiteName) = try makeDirtyStore(decision: .discard) { questions += 1 }
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let store = makeDirtyStore(decision: .discard) { questions += 1 }
         let coordinator = DocumentWindowObserver.Coordinator(store: store)
 
         #expect(coordinator.windowShouldClose(NSWindow()))
@@ -55,9 +52,7 @@ struct DocumentWindowCloseGuardTests {
         try FileManager.default.copyItem(at: PDFTestFixture.searchableThreePages.url, to: url)
         let originalBytes = try Data(contentsOf: url)
 
-        let suiteName = "at.ostheimer.klarfoliopdf.CloseGuard.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         var questions = 0
         let store = PDFDocumentStore(preferences: preferences, unsavedChangesDecisionProvider: { _ in
             questions += 1
@@ -89,8 +84,7 @@ struct DocumentWindowCloseGuardTests {
     @Test("Verwerfen entfernt ein nie gespeichertes Dokument")
     func discardClearsNeverSavedDocument() throws {
         var questions = 0
-        let (store, preferences, suiteName) = try makeDirtyStore(decision: .discard) { questions += 1 }
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let store = makeDirtyStore(decision: .discard) { questions += 1 }
         let coordinator = DocumentWindowObserver.Coordinator(store: store)
 
         #expect(coordinator.windowShouldClose(NSWindow()))
@@ -108,9 +102,7 @@ struct DocumentWindowCloseGuardTests {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("KlarfolioDiscard-\(UUID().uuidString).pdf")
         try FileManager.default.copyItem(at: PDFTestFixture.searchableThreePages.url, to: url)
-        let suiteName = "at.ostheimer.klarfoliopdf.CloseGuard.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(preferences: preferences, unsavedChangesDecisionProvider: { _ in .discard })
         #expect(store.loadDocument(from: url))
         store.setWorkspaceMode(.editing)
@@ -124,8 +116,7 @@ struct DocumentWindowCloseGuardTests {
     @Test("Ein Nein des vorherigen Fenster-Delegates gilt ohne Rückfrage")
     func previousDelegateCanVeto() throws {
         var questions = 0
-        let (store, preferences, suiteName) = try makeDirtyStore(decision: .discard) { questions += 1 }
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let store = makeDirtyStore(decision: .discard) { questions += 1 }
         let coordinator = DocumentWindowObserver.Coordinator(store: store)
         let previous = VetoingWindowDelegate()
         let window = NSWindow()

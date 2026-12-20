@@ -14,7 +14,7 @@ struct DocumentSafetyTests {
 
         let sourceURL = try makePDF(in: temporaryDirectory, named: "Original.pdf")
         var confirmationCount = 0
-        let store = PDFDocumentStore(unsavedChangesDecisionProvider: { _ in
+        let store = PDFDocumentStore(preferences: TestPreferences(), unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
             return .cancel
         })
@@ -31,7 +31,7 @@ struct DocumentSafetyTests {
     @MainActor
     func cancellingNewDocumentPreservesUnsavedChanges() throws {
         var confirmationCount = 0
-        let store = PDFDocumentStore(unsavedChangesDecisionProvider: { _ in
+        let store = PDFDocumentStore(preferences: TestPreferences(), unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
             return .cancel
         })
@@ -61,9 +61,7 @@ struct DocumentSafetyTests {
         defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
 
         let replacementURL = try makePDF(in: temporaryDirectory, named: "Anderes Dokument.pdf")
-        let suiteName = "at.ostheimer.klarfoliopdf.DocumentSafety.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let store = PDFDocumentStore(
             preferences: preferences,
             unsavedChangesDecisionProvider: { _ in .cancel }
@@ -93,7 +91,7 @@ struct DocumentSafetyTests {
     @MainActor
     func discardingUnsavedChangesAllowsNewDocument() throws {
         var confirmationCount = 0
-        let store = PDFDocumentStore(unsavedChangesDecisionProvider: { _ in
+        let store = PDFDocumentStore(preferences: TestPreferences(), unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
             return .discard
         })
@@ -118,9 +116,7 @@ struct DocumentSafetyTests {
         defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
 
         let replacementURL = try makePDF(in: temporaryDirectory, named: "Ersatz.pdf")
-        let suiteName = "at.ostheimer.klarfoliopdf.DocumentSafety.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         var modeDuringConfirmation: PDFWorkspaceMode?
         let store = PDFDocumentStore(preferences: preferences, unsavedChangesDecisionProvider: { store in
             modeDuringConfirmation = store.workspaceMode
@@ -149,9 +145,7 @@ struct DocumentSafetyTests {
 
         let originalURL = try makePDF(in: temporaryDirectory, named: "Original.pdf")
         let replacementURL = try makePDF(in: temporaryDirectory, named: "Ersatz.pdf")
-        let suiteName = "at.ostheimer.klarfoliopdf.DocumentSafety.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         var confirmationCount = 0
         var modeDuringConfirmation: PDFWorkspaceMode?
         let store = PDFDocumentStore(preferences: preferences, unsavedChangesDecisionProvider: { store in
@@ -185,9 +179,7 @@ struct DocumentSafetyTests {
         let replacementURL = try makePDF(in: temporaryDirectory, named: "Nächstes Dokument.pdf")
         try FileManager.default.copyItem(at: PDFTestFixture.interactiveForm.url, to: sourceURL)
 
-        let suiteName = "at.ostheimer.klarfoliopdf.DocumentSafety.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         var confirmationCount = 0
         let store = PDFDocumentStore(preferences: preferences, unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
@@ -234,9 +226,7 @@ struct DocumentSafetyTests {
         let sourceURL = temporaryDirectory.appendingPathComponent("Geschütztes Formular.pdf")
         try FileManager.default.copyItem(at: PDFTestFixture.interactiveForm.url, to: sourceURL)
 
-        let suiteName = "at.ostheimer.klarfoliopdf.DocumentSafety.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         var confirmationCount = 0
         let store = PDFDocumentStore(preferences: preferences, unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
@@ -274,9 +264,7 @@ struct DocumentSafetyTests {
         let replacementURL = try makePDF(in: temporaryDirectory, named: "Finder-Ersatz.pdf")
         try FileManager.default.copyItem(at: PDFTestFixture.interactiveForm.url, to: sourceURL)
 
-        let suiteName = "at.ostheimer.klarfoliopdf.DocumentSafety.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         var saveAttemptCount = 0
         let store = PDFDocumentStore(
             preferences: preferences,
@@ -315,9 +303,7 @@ struct DocumentSafetyTests {
         defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
 
         let replacementURL = try makePDF(in: temporaryDirectory, named: "Ersatz.pdf")
-        let suiteName = "at.ostheimer.klarfoliopdf.DocumentSafety.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         var saveAttemptCount = 0
         let store = PDFDocumentStore(
             preferences: preferences,
@@ -345,6 +331,7 @@ struct DocumentSafetyTests {
     @MainActor
     func saveMustAlsoClearDirtyStateBeforeReplacement() throws {
         let store = PDFDocumentStore(
+            preferences: TestPreferences(),
             unsavedChangesDecisionProvider: { _ in .save },
             saveChangesHandler: { _ in true }
         )
@@ -360,6 +347,7 @@ struct DocumentSafetyTests {
     @MainActor
     func successfulInjectedSaveAllowsLifecycleConfirmation() {
         let store = PDFDocumentStore(
+            preferences: TestPreferences(),
             unsavedChangesDecisionProvider: { _ in .save },
             saveChangesHandler: { store in
                 store.isDirty = false
@@ -376,7 +364,7 @@ struct DocumentSafetyTests {
     @MainActor
     func applicationDelegateRejectsWindowCloseWhenUserCancels() {
         var confirmationCount = 0
-        let store = PDFDocumentStore(unsavedChangesDecisionProvider: { _ in
+        let store = PDFDocumentStore(preferences: TestPreferences(), unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
             return .cancel
         })
@@ -394,7 +382,7 @@ struct DocumentSafetyTests {
     @MainActor
     func applicationDelegateAllowsWindowCloseWhenUserDiscardsChanges() {
         var confirmationCount = 0
-        let store = PDFDocumentStore(unsavedChangesDecisionProvider: { _ in
+        let store = PDFDocumentStore(preferences: TestPreferences(), unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
             return .discard
         })
@@ -411,6 +399,7 @@ struct DocumentSafetyTests {
     func applicationDelegateRejectsWindowCloseWhenSavingFails() {
         var saveAttemptCount = 0
         let store = PDFDocumentStore(
+            preferences: TestPreferences(),
             unsavedChangesDecisionProvider: { _ in .save },
             saveChangesHandler: { _ in
                 saveAttemptCount += 1
@@ -434,7 +423,7 @@ struct DocumentSafetyTests {
 
         let sourceURL = try makePDF(in: temporaryDirectory, named: "Unverändert.pdf")
         var confirmationCount = 0
-        let store = PDFDocumentStore(unsavedChangesDecisionProvider: { _ in
+        let store = PDFDocumentStore(preferences: TestPreferences(), unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
             return .cancel
         })
@@ -454,9 +443,7 @@ struct DocumentSafetyTests {
 
         let firstURL = try makePDF(in: temporaryDirectory, named: "Erstes Finder-Dokument.pdf")
         let ignoredURL = try makePDF(in: temporaryDirectory, named: "Weiteres Finder-Dokument.pdf")
-        let suiteName = "at.ostheimer.klarfoliopdf.DocumentSafety.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         let delegate = AppDelegate()
         let store = PDFDocumentStore(preferences: preferences)
         store.setWorkspaceMode(.editing)
@@ -490,9 +477,7 @@ struct DocumentSafetyTests {
         let equivalentURL = URL(
             fileURLWithPath: temporaryDirectory.path + "/./" + replacementURL.lastPathComponent
         )
-        let suiteName = "at.ostheimer.klarfoliopdf.DocumentSafety.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         var confirmationCount = 0
         let store = PDFDocumentStore(preferences: preferences, unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
@@ -523,7 +508,7 @@ struct DocumentSafetyTests {
         let delegate = AppDelegate()
         var confirmationCount = 0
         var reentrantResult: Bool?
-        let store = PDFDocumentStore(unsavedChangesDecisionProvider: { _ in
+        let store = PDFDocumentStore(preferences: TestPreferences(), unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
             reentrantResult = delegate.openExternalDocumentURLs([replacementURL])
             return .cancel
@@ -548,7 +533,7 @@ struct DocumentSafetyTests {
         let imageURL = try makeImage(in: temporaryDirectory, named: "Kein Dokument.png")
         let remoteURL = try #require(URL(string: "https://example.invalid/Dokument.pdf"))
         var confirmationCount = 0
-        let store = PDFDocumentStore(unsavedChangesDecisionProvider: { _ in
+        let store = PDFDocumentStore(preferences: TestPreferences(), unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
             return .discard
         })
@@ -572,9 +557,7 @@ struct DocumentSafetyTests {
 
         let invalidURL = temporaryDirectory.appendingPathComponent("Defekt.pdf")
         try Data("Das ist keine PDF-Datei".utf8).write(to: invalidURL)
-        let suiteName = "at.ostheimer.klarfoliopdf.DocumentSafety.\(UUID().uuidString)"
-        let preferences = try #require(UserDefaults(suiteName: suiteName))
-        defer { preferences.removePersistentDomain(forName: suiteName) }
+        let preferences = TestPreferences()
         var confirmationCount = 0
         let store = PDFDocumentStore(preferences: preferences, unsavedChangesDecisionProvider: { _ in
             confirmationCount += 1
@@ -597,7 +580,7 @@ struct DocumentSafetyTests {
     @Test("Speichern ohne geöffnetes Dokument meldet keinen Erfolg")
     @MainActor
     func savingWithoutDocumentFailsSafely() {
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
 
         #expect(!store.saveDocument())
         #expect(!store.saveDocumentAs())
@@ -612,7 +595,7 @@ struct DocumentSafetyTests {
 
         let firstImageURL = try makeImage(in: temporaryDirectory, named: "Erstes Bild.png")
         let secondImageURL = try makeImage(in: temporaryDirectory, named: "Zweites Bild.png")
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         #expect(store.createBlankDocument())
         store.setWorkspaceMode(.editing)
 
@@ -630,7 +613,7 @@ struct DocumentSafetyTests {
         defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
 
         let imageURL = try makeImage(in: temporaryDirectory, named: "Einzelbild.png")
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
         store.setWorkspaceMode(.editing)
 
         #expect(store.importImages(from: [imageURL]) == 1)
@@ -648,7 +631,7 @@ struct DocumentSafetyTests {
 
         let invalidImageURL = temporaryDirectory.appendingPathComponent("Defekt.png")
         try Data("kein Bild".utf8).write(to: invalidImageURL)
-        let store = PDFDocumentStore()
+        let store = PDFDocumentStore(preferences: TestPreferences())
 
         #expect(store.importImages(from: []) == 0)
         #expect(!store.hasDocument)
